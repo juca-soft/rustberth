@@ -1,0 +1,25 @@
+# Instalado pelo pacote .deb em /lib/systemd/system/rustberth.service
+# (instalação manual: copie para /etc/systemd/system e ajuste os caminhos)
+
+[Unit]
+Description=RustBerth (deploy self-hosted)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rustberth
+Group=rustberth
+WorkingDirectory=/var/lib/rustberth
+ExecStart=/usr/bin/rustberth serve --config /etc/rustberth/rustberth.toml
+Restart=always
+RestartSec=3
+# Ao parar/reiniciar o serviço, o systemd encerra TODOS os processos do cgroup
+# (inclusive os projetos `native`). O `serve` os sobe de novo ao iniciar (reconcile).
+KillMode=control-group
+TimeoutStopSec=20
+Environment=RUST_LOG=rustberth=info
+Environment=HOME=/var/lib/rustberth
+
+[Install]
+WantedBy=multi-user.target

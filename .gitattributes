@@ -1,0 +1,11 @@
+# Finais de linha consistentes entre Linux e Windows
+* text=auto eol=lf
+
+# Scripts do Windows ficam com CRLF
+*.ps1 text eol=crlf
+
+# Binários
+*.png binary
+*.webp binary
+*.deb binary
+*.msi binary

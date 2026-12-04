@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Instalador MSI do RustBerth (WiX Toolset v4/v5).
+
+  Gerar: veja .github/workflows/release.yml (passo ".msi"). Resumo, no Windows:
+    cargo build (release), instalar a ferramenta "wix" via dotnet tool e rodar
+    wix build packaging/wix/main.wxs com -arch x64 e as variaveis Version, BinDir e RepoDir.
+
+  O que faz:
+    - instala rustberth.exe em C:\Program Files\RustBerth e coloca no PATH;
+    - cria atalhos no Menu Iniciar ("Configurar RustBerth" e "Diagnostico");
+    - ao terminar uma instalação com interface, abre o `rustberth setup`, que instala
+      Git/Node/Python/WSL/Docker/cloudflared e cria as tarefas do servidor e do agente;
+    - na desinstalação, para os processos e remove as tarefas agendadas
+      (a configuração e os dados em C:\ProgramData\RustBerth são mantidos).
+  UpgradeCode NUNCA muda entre versões (é o que permite atualizar por cima).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+      Name="RustBerth"
+      Manufacturer="JUCA Soft"
+      Version="$(var.Version)"
+      UpgradeCode="5A0FC2C3-CF79-42D1-BC60-3024C9529EA2"
+      Scope="perMachine"
+      Compressed="yes">
+
+    <MajorUpgrade DowngradeErrorMessage="Uma versao mais nova do RustBerth ja esta instalada." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="ARPURLINFOABOUT" Value="https://jucasoft.com.br" />
+    <Property Id="ARPCOMMENTS" Value="Deploy estilo Vercel para servidores proprios" />
+
+    <!-- binário -->
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="RustBerth">
+        <Component Id="MainExe">
+          <File Id="RustBerthExe" Source="$(var.BinDir)\rustberth.exe" KeyPath="yes" />
+          <Environment Id="PathEnv" Name="PATH" Value="[INSTALLFOLDER]" Part="last"
+                       Action="set" System="yes" Permanent="no" />
+        </Component>
+        <Component Id="Docs">
+          <File Id="Readme" Source="$(var.RepoDir)\README.md" />
+          <File Id="Arquitetura" Source="$(var.RepoDir)\docs\ARQUITETURA.md" />
+          <File Id="DesconectarRdp" Source="$(var.RepoDir)\scripts\windows\desconectar-rdp.ps1" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <!-- atalhos no Menu Iniciar -->
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenu" Name="RustBerth">
+        <Component Id="Shortcuts">
+          <Shortcut Id="SetupShortcut" Name="Configurar RustBerth"
+                    Description="Instala dependencias e registra o RustBerth para iniciar com o Windows"
+                    Target="[INSTALLFOLDER]rustberth.exe" Arguments="setup" WorkingDirectory="INSTALLFOLDER" />
+          <Shortcut Id="DoctorShortcut" Name="Diagnostico do RustBerth"
+                    Target="[System64Folder]cmd.exe" Arguments="/k &quot;&quot;[INSTALLFOLDER]rustberth.exe&quot; doctor&quot;"
+                    WorkingDirectory="INSTALLFOLDER" />
+          <RemoveFolder Id="RemoveAppMenu" On="uninstall" />
+          <RegistryValue Root="HKLM" Key="Software\JUCA Soft\RustBerth" Name="shortcuts"
+                         Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="RustBerth" Level="1">
+      <ComponentRef Id="MainExe" />
+      <ComponentRef Id="Docs" />
+      <ComponentRef Id="Shortcuts" />
+    </Feature>
+
+    <!-- ações -->
+
+    <!-- abre o assistente depois de instalar (só em instalação com interface) -->
+    <CustomAction Id="LaunchSetup" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]rustberth.exe&quot; setup"
+                  Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+
+    <!-- para os processos antes de remover/substituir o executável -->
+    <CustomAction Id="StopProcesses" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[System64Folder]taskkill.exe&quot; /F /T /IM rustberth.exe"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+
+    <!-- desinstalação de verdade (não upgrade): remove as tarefas agendadas -->
+    <CustomAction Id="DeleteServerTask" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[System64Folder]schtasks.exe&quot; /Delete /TN &quot;RustBerth Server&quot; /F"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="DeleteAgentTask" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[System64Folder]schtasks.exe&quot; /Delete /TN &quot;RustBerth Agent&quot; /F"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+
+    <!-- depois de um upgrade, sobe de novo o que foi parado -->
+    <CustomAction Id="RestartServerTask" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[System64Folder]schtasks.exe&quot; /Run /TN &quot;RustBerth Server&quot;"
+                  Execute="immediate" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="RestartAgentTask" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[System64Folder]schtasks.exe&quot; /Run /TN &quot;RustBerth Agent&quot;"
+                  Execute="immediate" Impersonate="yes" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="StopProcesses" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot;" />
+      <Custom Action="DeleteServerTask" After="StopProcesses"
+              Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="DeleteAgentTask" After="DeleteServerTask"
+              Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RestartServerTask" After="InstallFinalize" Condition="WIX_UPGRADE_DETECTED" />
+      <Custom Action="RestartAgentTask" After="RestartServerTask" Condition="WIX_UPGRADE_DETECTED" />
+      <Custom Action="LaunchSetup" After="RestartAgentTask"
+              Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND UILevel &gt;= 5" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

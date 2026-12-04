@@ -1,0 +1,29 @@
+# ---- build
+/target/
+/frontend/node_modules/
+/frontend/dist/
+*.tsbuildinfo
+
+# ---- pacotes gerados (vão para as GitHub Releases, não para o repositório)
+/dist/
+*.deb
+*.msi
+*.wixpdb
+
+# ---- dados e segredos de uma instalação local (token de admin, chave mestra, banco)
+/data/
+rustberth.toml
+master.key
+*.db
+*.db-shm
+*.db-wal
+
+# ---- lixo de editor e sistema
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# ---- arquivos de trabalho que não fazem parte do projeto
+/frontend/pnpm-lock.yaml

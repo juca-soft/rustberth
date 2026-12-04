@@ -1,0 +1,53 @@
+#!/bin/sh
+set -e
+
+CONF_DIR=/etc/rustberth
+CONF=$CONF_DIR/rustberth.toml
+DATA=/var/lib/rustberth
+
+if [ "$1" = "configure" ]; then
+    # usuário de sistema que roda o serviço e os projetos
+    if ! getent passwd rustberth >/dev/null; then
+        adduser --system --group --home "$DATA" --no-create-home --shell /usr/sbin/nologin \
+            --gecos "RustBerth" rustberth >/dev/null
+    fi
+    if getent group docker >/dev/null; then
+        usermod -aG docker rustberth || true
+    fi
+
+    mkdir -p "$CONF_DIR" "$DATA"
+    FIRST_INSTALL=0
+    if [ ! -f "$CONF" ]; then
+        /usr/bin/rustberth --config "$CONF" init --data-dir "$DATA" >/dev/null
+        FIRST_INSTALL=1
+    fi
+
+    # o token de admin fica legível só para root e o grupo rustberth
+    chown root:rustberth "$CONF_DIR" "$CONF"
+    chmod 750 "$CONF_DIR"
+    chmod 640 "$CONF"
+    chown -R rustberth:rustberth "$DATA"
+    chmod 750 "$DATA"
+
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        systemctl enable rustberth.service >/dev/null 2>&1 || true
+        systemctl restart rustberth.service || true
+    fi
+
+    if [ "$FIRST_INSTALL" = "1" ]; then
+        cat <<EOF
+
+  ⚓ RustBerth instalado.
+
+  Painel:  http://127.0.0.1:29100
+  Token:   sudo grep admin_token $CONF
+
+  Próximo passo (instala Node, Docker e cloudflared, se quiser):
+    sudo rustberth setup
+
+EOF
+    fi
+fi
+
+exit 0
