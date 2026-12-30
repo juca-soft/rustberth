@@ -134,6 +134,9 @@ impl Config {
     pub fn proxy_port(&self) -> u16 {
         self.proxy_listen.rsplit(':').next().and_then(|p| p.parse().ok()).unwrap_or(29102)
     }
+    pub fn toolchains_dir(&self) -> PathBuf {
+        self.data_dir.join("toolchains")
+    }
     pub fn project_dir(&self, slug: &str) -> PathBuf {
         self.data_dir.join("projects").join(slug)
     }

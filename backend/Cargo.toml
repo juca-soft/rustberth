@@ -26,6 +26,7 @@ hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 mime_guess = "2"
 rand = "0.8"
 ring = "0.17"
+rpassword = "7"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 rust-embed = "8"
 serde = { version = "1", features = ["derive"] }
@@ -47,9 +48,11 @@ walkdir = "2"
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
+windows-service = "0.8"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Security",
+    "Win32_Security_Authentication_Identity",
     "Win32_System_JobObjects",
     "Win32_System_Threading",
 ] }
@@ -65,7 +68,7 @@ publicando pelo Cloudflare Tunnel."""
 section = "net"
 priority = "optional"
 depends = "$auto, adduser, git, python3, python3-venv, ca-certificates, curl"
-recommends = "docker.io | podman-docker"
+recommends = "docker.io | podman-docker, docker-compose-v2 | docker-compose-plugin | docker-compose"
 suggests = "nodejs, cloudflared"
 maintainer-scripts = "../packaging/deb/"
 conf-files = []

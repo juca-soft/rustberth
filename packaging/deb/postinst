@@ -40,11 +40,12 @@ if [ "$1" = "configure" ]; then
 
   ⚓ RustBerth instalado.
 
-  Painel:  http://127.0.0.1:29100
-  Token:   sudo grep admin_token $CONF
-
-  Próximo passo (instala Node, Docker e cloudflared, se quiser):
+  Próximo passo (instala Node, Docker e cloudflared, e cria o administrador):
     sudo rustberth setup
+
+  Painel:  http://127.0.0.1:29100
+  Sem o setup, o primeiro acesso pede este token:
+    sudo grep admin_token $CONF
 
 EOF
     fi

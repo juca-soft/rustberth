@@ -56,6 +56,8 @@ pub fn router(state: AppState) -> Router {
         .route("/github/repos", get(github::repos))
         .route("/system/doctor", get(system::doctor))
         .route("/settings", get(system::get_settings).put(system::put_settings))
+        .route("/toolchains", get(system::toolchains))
+        .route("/toolchains/{id}", post(system::install_toolchain))
         .route("/auth/password", post(auth::change_password))
         .route("/auth/users", post(auth::save_user))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_admin));

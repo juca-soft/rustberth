@@ -10,8 +10,8 @@
     - instala rustberth.exe em C:\Program Files\RustBerth e coloca no PATH;
     - cria atalhos no Menu Iniciar ("Configurar RustBerth" e "Diagnostico");
     - ao terminar uma instalação com interface, abre o `rustberth setup`, que instala
-      Git/Node/Python/WSL/Docker/cloudflared e cria as tarefas do servidor e do agente;
-    - na desinstalação, para os processos e remove as tarefas agendadas
+      as dependencias, cria o serviço RustBerth e a tarefa do agente;
+    - na desinstalação, para e remove o serviço e as tarefas agendadas
       (a configuração e os dados em C:\ProgramData\RustBerth são mantidos).
   UpgradeCode NUNCA muda entre versões (é o que permite atualizar por cima).
 -->
@@ -76,12 +76,20 @@
                   ExeCommand="&quot;[INSTALLFOLDER]rustberth.exe&quot; setup"
                   Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
 
-    <!-- para os processos antes de remover/substituir o executável -->
+    <!-- para o serviço antes de remover/substituir o executável (o net stop espera ele parar;
+         derrubar o processo direto acionaria o reinício automático) -->
+    <CustomAction Id="StopService" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[System64Folder]net.exe&quot; stop RustBerth"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="DeleteService" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[System64Folder]sc.exe&quot; delete RustBerth"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <!-- o agente e instalações antigas, que rodavam por tarefa agendada -->
     <CustomAction Id="StopProcesses" Directory="INSTALLFOLDER"
                   ExeCommand="&quot;[System64Folder]taskkill.exe&quot; /F /T /IM rustberth.exe"
                   Execute="deferred" Impersonate="no" Return="ignore" />
 
-    <!-- desinstalação de verdade (não upgrade): remove as tarefas agendadas -->
+    <!-- desinstalação de verdade (não upgrade): remove as tarefas agendadas e, acima, o serviço -->
     <CustomAction Id="DeleteServerTask" Directory="INSTALLFOLDER"
                   ExeCommand="&quot;[System64Folder]schtasks.exe&quot; /Delete /TN &quot;RustBerth Server&quot; /F"
                   Execute="deferred" Impersonate="no" Return="ignore" />
@@ -90,6 +98,9 @@
                   Execute="deferred" Impersonate="no" Return="ignore" />
 
     <!-- depois de um upgrade, sobe de novo o que foi parado -->
+    <CustomAction Id="StartService" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[System64Folder]net.exe&quot; start RustBerth"
+                  Execute="immediate" Impersonate="yes" Return="ignore" />
     <CustomAction Id="RestartServerTask" Directory="INSTALLFOLDER"
                   ExeCommand="&quot;[System64Folder]schtasks.exe&quot; /Run /TN &quot;RustBerth Server&quot;"
                   Execute="immediate" Impersonate="yes" Return="ignore" />
@@ -98,12 +109,16 @@
                   Execute="immediate" Impersonate="yes" Return="ignore" />
 
     <InstallExecuteSequence>
+      <Custom Action="StopService" Before="StopProcesses" Condition="REMOVE=&quot;ALL&quot;" />
       <Custom Action="StopProcesses" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot;" />
-      <Custom Action="DeleteServerTask" After="StopProcesses"
+      <Custom Action="DeleteService" After="StopProcesses"
+              Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="DeleteServerTask" After="DeleteService"
               Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="DeleteAgentTask" After="DeleteServerTask"
               Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
-      <Custom Action="RestartServerTask" After="InstallFinalize" Condition="WIX_UPGRADE_DETECTED" />
+      <Custom Action="StartService" After="InstallFinalize" Condition="WIX_UPGRADE_DETECTED" />
+      <Custom Action="RestartServerTask" After="StartService" Condition="WIX_UPGRADE_DETECTED" />
       <Custom Action="RestartAgentTask" After="RestartServerTask" Condition="WIX_UPGRADE_DETECTED" />
       <Custom Action="LaunchSetup" After="RestartAgentTask"
               Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND UILevel &gt;= 5" />

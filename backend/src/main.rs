@@ -19,10 +19,13 @@ mod models;
 mod ports;
 mod proxy;
 mod repo;
+#[cfg(windows)]
+mod service;
 mod settings;
 mod source;
 mod state;
 mod system;
+mod toolchains;
 mod web;
 
 use anyhow::{bail, Context, Result};
@@ -50,7 +53,11 @@ enum Cmd {
         data_dir: PathBuf,
     },
     /// Servidor principal: API, painel, builds e drivers.
-    Serve,
+    Serve {
+        /// Iniciado pelo gerenciador de serviços do Windows.
+        #[arg(long, hide = true)]
+        service: bool,
+    },
     /// Agente desktop (Windows): executa processos na sessão interativa do usuário.
     Agent,
     /// Mostra o que está instalado (git, Node, Python, Docker, cloudflared...).
@@ -68,6 +75,15 @@ enum Cmd {
         #[arg(long)]
         tunnel_token: Option<String>,
     },
+    /// Cria um usuário do painel ou redefine a senha dele (com o servidor rodando).
+    User {
+        /// Nome do usuário.
+        name: String,
+    },
+    /// Instala ou remove o serviço do Windows (usado pelo setup).
+    #[cfg(windows)]
+    #[command(subcommand, hide = true)]
+    Service(ServiceCmd),
     /// Dispara o deploy de um projeto pela linha de comando.
     Deploy {
         /// Slug ou id do projeto.
@@ -78,20 +94,79 @@ enum Cmd {
     },
 }
 
+#[cfg(windows)]
+#[derive(Subcommand)]
+enum ServiceCmd {
+    /// Cria e inicia o serviço. A senha do usuário vem pela entrada padrão.
+    Install {
+        #[arg(long)]
+        user: String,
+    },
+    Uninstall,
+}
+
+/// Log na saída padrão ou, no serviço do Windows (que não tem console), num arquivo.
+fn init_log(file: Option<std::path::PathBuf>) -> Result<()> {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| "rustberth=info,tower_http=warn".into());
+    let builder = tracing_subscriber::fmt().with_env_filter(filter);
+    match file {
+        None => builder.init(),
+        Some(path) => {
+            std::fs::create_dir_all(path.parent().context("sem pasta")?)?;
+            logs::rotate_if_needed(&path);
+            let f = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+            builder.with_ansi(false).with_writer(std::sync::Mutex::new(f)).init();
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let explicit = cli.config.is_some();
     let config_path = config::resolve_path(cli.config);
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "rustberth=info,tower_http=warn".into()))
-        .init();
+    // antes de existir qualquer thread: mudar o ambiente depois não é seguro
+    let cfg = config::Config::load(&config_path);
+    if let Ok(cfg) = &cfg {
+        toolchains::prepend_path(&cfg.toolchains_dir());
+    }
+    #[cfg(windows)]
+    match &cli.cmd {
+        Cmd::Serve { service: true } => {
+            let cfg = cfg?;
+            init_log(Some(cfg.data_dir.join("logs").join("rustberth.log")))?;
+            return service::dispatch(cfg);
+        }
+        Cmd::Service(ServiceCmd::Install { user }) => {
+            let mut password = String::new();
+            std::io::stdin().read_line(&mut password)?;
+            return service::install(user, password.trim_end_matches(['\r', '\n']), &std::env::current_exe()?, &config_path);
+        }
+        Cmd::Service(ServiceCmd::Uninstall) => return service::uninstall(),
+        _ => {}
+    }
+    init_log(None)?;
     tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run(cli.cmd, config_path, explicit))
 }
 
 async fn run(cmd: Cmd, config_path: PathBuf, explicit: bool) -> Result<()> {
     match cmd {
         Cmd::Init { data_dir } => init(&config_path, &data_dir),
-        Cmd::Serve => serve(config::Config::load(&config_path)?, shutdown_signal()).await,
+        Cmd::Serve { service } => {
+            if service {
+                bail!("`--service` é só para o serviço do Windows");
+            }
+            serve(config::Config::load(&config_path)?, shutdown_signal()).await
+        }
+        #[cfg(windows)]
+        Cmd::Service(_) => unreachable!("tratado no main"),
+        Cmd::User { name } => {
+            let cfg = config::Config::load(&config_path)?;
+            let password = tokio::task::spawn_blocking(system::ask_password).await??;
+            system::save_user(&cfg, &name, &password).await?;
+            println!("✓ {name} pode entrar no painel com a senha nova");
+            Ok(())
+        }
         Cmd::Agent => agent::run(config::Config::load(&config_path)?).await,
         Cmd::Deploy { project, git_ref } => deploy_cli(config::Config::load(&config_path)?, &project, git_ref).await,
         Cmd::Doctor { json } => {
@@ -165,6 +240,7 @@ async fn serve(cfg: config::Config, stop: impl std::future::Future<Output = ()> 
         proxy: proxy.clone(),
         github,
         cloudflare,
+        toolchains: toolchains::Toolchains::new(cfg.toolchains_dir(), http),
         limiter: Default::default(),
     };
 
