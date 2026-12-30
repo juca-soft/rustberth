@@ -7,11 +7,11 @@
     wix build packaging/wix/main.wxs com -arch x64 e as variaveis Version, BinDir e RepoDir.
 
   O que faz:
-    - instala rustberth.exe em C:\Program Files\RustBerth e coloca no PATH;
-    - cria atalhos no Menu Iniciar ("Configurar", "Diagnostico" e "Remover");
-    - ao terminar uma instalação com interface, abre o `rustberth setup`, que instala
+    - instala rustberth.exe e rustberth-app.exe em C:\Program Files\RustBerth e coloca no PATH;
+    - cria atalhos no Menu Iniciar (o aplicativo, "Verificar e reparar" e "Remover");
+    - ao terminar uma instalação com interface, abre a janela do setup, que instala
       as dependencias, cria o serviço RustBerth e a tarefa do agente, e abre o assistente
-      no navegador;
+      no navegador. O rustberth-setup-<versao>-x64.exe leva este .msi dentro e o instala sem telas;
     - na desinstalação, para e remove o serviço e as tarefas agendadas
       (a configuração e os dados em C:\ProgramData\RustBerth são mantidos).
   UpgradeCode NUNCA muda entre versões (é o que permite atualizar por cima).
@@ -39,6 +39,9 @@
           <Environment Id="PathEnv" Name="PATH" Value="[INSTALLFOLDER]" Part="last"
                        Action="set" System="yes" Permanent="no" />
         </Component>
+        <Component Id="AppExe">
+          <File Id="RustBerthAppExe" Source="$(var.BinDir)\rustberth-app.exe" KeyPath="yes" />
+        </Component>
         <!-- um arquivo por componente: é o que o WiX exige para gerar o identificador sozinho -->
         <Component Id="Docs">
           <File Id="Readme" Source="$(var.RepoDir)\README.md" />
@@ -56,18 +59,16 @@
     <StandardDirectory Id="ProgramMenuFolder">
       <Directory Id="AppMenu" Name="RustBerth">
         <Component Id="Shortcuts">
-          <Shortcut Id="SetupShortcut" Name="Configurar RustBerth"
-                    Description="Instala dependencias e registra o RustBerth para iniciar com o Windows"
-                    Target="[INSTALLFOLDER]rustberth.exe" Arguments="setup" WorkingDirectory="INSTALLFOLDER" />
-          <Shortcut Id="DoctorShortcut" Name="Diagnostico do RustBerth"
-                    Target="[System64Folder]cmd.exe" Arguments="/k &quot;&quot;[INSTALLFOLDER]rustberth.exe&quot; doctor&quot;"
-                    WorkingDirectory="INSTALLFOLDER" />
+          <Shortcut Id="AppShortcut" Name="RustBerth"
+                    Description="Estado, projetos, logs e configuracao do RustBerth"
+                    Target="[INSTALLFOLDER]rustberth-app.exe" WorkingDirectory="INSTALLFOLDER" />
+          <Shortcut Id="SetupShortcut" Name="Verificar e reparar o RustBerth"
+                    Description="Confere as dependencias e o servico, e instala o que faltar"
+                    Target="[INSTALLFOLDER]rustberth-app.exe" Arguments="--setup" WorkingDirectory="INSTALLFOLDER" />
           <!-- pergunta o que manter; o "Aplicativos instalados" do Windows mantem os dados -->
-          <Shortcut Id="UninstallShortcut" Name="Remover RustBerth"
+          <Shortcut Id="UninstallShortcut" Name="Remover o RustBerth"
                     Description="Remove o RustBerth e pergunta o que manter"
-                    Target="[System64Folder]WindowsPowerShell\v1.0\powershell.exe"
-                    Arguments="-NoProfile -Command &quot;Start-Process cmd.exe -Verb RunAs -ArgumentList '/k rustberth uninstall'&quot;"
-                    WorkingDirectory="INSTALLFOLDER" />
+                    Target="[INSTALLFOLDER]rustberth-app.exe" Arguments="--remove" WorkingDirectory="INSTALLFOLDER" />
           <RemoveFolder Id="RemoveAppMenu" On="uninstall" />
           <RegistryValue Root="HKLM" Key="Software\JUCA Soft\RustBerth" Name="shortcuts"
                          Type="integer" Value="1" KeyPath="yes" />
@@ -77,6 +78,7 @@
 
     <Feature Id="Main" Title="RustBerth" Level="1">
       <ComponentRef Id="MainExe" />
+      <ComponentRef Id="AppExe" />
       <ComponentRef Id="Docs" />
       <ComponentRef Id="DocsArquitetura" />
       <ComponentRef Id="ScriptRdp" />
@@ -87,7 +89,7 @@
 
     <!-- abre o assistente depois de instalar (só em instalação com interface) -->
     <CustomAction Id="LaunchSetup" Directory="INSTALLFOLDER"
-                  ExeCommand="&quot;[INSTALLFOLDER]rustberth.exe&quot; setup"
+                  ExeCommand="&quot;[INSTALLFOLDER]rustberth-app.exe&quot; --setup"
                   Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
 
     <!-- para o serviço antes de remover/substituir o executável (o net stop espera ele parar;
@@ -101,6 +103,10 @@
     <!-- o agente e instalações antigas, que rodavam por tarefa agendada -->
     <CustomAction Id="StopProcesses" Directory="INSTALLFOLDER"
                   ExeCommand="&quot;[System64Folder]taskkill.exe&quot; /F /T /IM rustberth.exe"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+
+    <CustomAction Id="StopApp" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[System64Folder]taskkill.exe&quot; /F /IM rustberth-app.exe"
                   Execute="deferred" Impersonate="no" Return="ignore" />
 
     <!-- desinstalação de verdade (não upgrade): remove as tarefas agendadas e, acima, o serviço -->
@@ -124,8 +130,9 @@
 
     <InstallExecuteSequence>
       <Custom Action="StopService" Before="StopProcesses" Condition="REMOVE=&quot;ALL&quot;" />
+      <Custom Action="StopApp" After="StopProcesses" Condition="REMOVE=&quot;ALL&quot;" />
       <Custom Action="StopProcesses" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot;" />
-      <Custom Action="DeleteService" After="StopProcesses"
+      <Custom Action="DeleteService" After="StopApp"
               Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="DeleteServerTask" After="DeleteService"
               Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />

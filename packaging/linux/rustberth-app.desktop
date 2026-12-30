@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=RustBerth
+Comment=Estado, projetos, logs e configuração do RustBerth
+Exec=rustberth-app
+Icon=rustberth
+Terminal=false
+Categories=Development;
+Keywords=deploy;servidor;docker;
+StartupWMClass=rustberth-app
+Actions=reparar;remover;
+
+[Desktop Action reparar]
+Name=Verificar e reparar
+Exec=rustberth-app --setup
+
+[Desktop Action remover]
+Name=Remover o RustBerth
+Exec=rustberth-app --remove

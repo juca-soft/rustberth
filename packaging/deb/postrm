@@ -1,6 +1,10 @@
 #!/bin/sh
 set -e
 
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+    rm -f /usr/share/bash-completion/completions/rustberth /usr/share/zsh/vendor-completions/_rustberth
+fi
+
 # `apt purge rustberth` apaga configuração, dados (projetos, releases, banco) e o usuário.
 # `apt remove` mantém tudo, para uma reinstalação continuar de onde parou.
 if [ "$1" = "purge" ]; then
