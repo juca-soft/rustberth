@@ -39,9 +39,14 @@
           <Environment Id="PathEnv" Name="PATH" Value="[INSTALLFOLDER]" Part="last"
                        Action="set" System="yes" Permanent="no" />
         </Component>
+        <!-- um arquivo por componente: é o que o WiX exige para gerar o identificador sozinho -->
         <Component Id="Docs">
           <File Id="Readme" Source="$(var.RepoDir)\README.md" />
+        </Component>
+        <Component Id="DocsArquitetura">
           <File Id="Arquitetura" Source="$(var.RepoDir)\docs\ARQUITETURA.md" />
+        </Component>
+        <Component Id="ScriptRdp">
           <File Id="DesconectarRdp" Source="$(var.RepoDir)\scripts\windows\desconectar-rdp.ps1" />
         </Component>
       </Directory>
@@ -73,6 +78,8 @@
     <Feature Id="Main" Title="RustBerth" Level="1">
       <ComponentRef Id="MainExe" />
       <ComponentRef Id="Docs" />
+      <ComponentRef Id="DocsArquitetura" />
+      <ComponentRef Id="ScriptRdp" />
       <ComponentRef Id="Shortcuts" />
     </Feature>
 
