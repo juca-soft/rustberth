@@ -9,7 +9,7 @@
 Conecte o GitHub, faça push e o projeto sobe com domínio, HTTPS e preview por branch.
 
 [![CI](https://github.com/juca-soft/rustberth/actions/workflows/ci.yml/badge.svg)](https://github.com/juca-soft/rustberth/actions/workflows/ci.yml)
-![Versão](https://img.shields.io/badge/vers%C3%A3o-0.4.0-2b62cc)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-0.4.1-2b62cc)
 [![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-2b62cc)](LICENSE)
 ![Rust](https://img.shields.io/badge/Rust-axum%20%2B%20SQLite-b7410e?logo=rust&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white)
@@ -355,7 +355,7 @@ Uma tag `vX.Y.Z` publica a versão pelo [workflow de release](.github/workflows/
 
 ## Estado atual
 
-O projeto está na versão 0.4.0 e ainda não foi validado em produção.
+O projeto está na versão 0.4.1 e ainda não foi validado em produção.
 
 | Parte | Situação |
 |-------|----------|
@@ -366,8 +366,8 @@ O projeto está na versão 0.4.0 e ainda não foi validado em produção.
 | CLI, backup e ponte do aplicativo | Testado no Linux com o servidor de verdade e `systemd` simulado |
 | Aplicativo e setup de janela | Telas desenhadas nos testes e aplicativo aberto no Linux; falta uso real e falta abrir no Windows |
 | Pacote `.deb` | Instalado e removido em máquina limpa (Ubuntu 22.04, amd64 e arm64) a cada release |
-| Windows: `.msi` | Montado, instalado e removido no CI |
-| Windows: setup de janela, dependências, serviço, agente e atualização | Os testes unitários passam no CI; falta testar em uso |
+| Windows: `.msi`, serviço e CLI | Atualizado da 0.3.1 com o serviço no ar, usado e removido no CI |
+| Windows: setup de janela, dependências, agente e atualização pelo painel | Os testes unitários passam no CI; falta testar em uso |
 
 A lista do que falta validar está em [docs/MVP.md](docs/MVP.md#o-que-falta-validar).
 

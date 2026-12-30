@@ -48,8 +48,16 @@ pub async fn create(cfg: &Config, config_path: &Path, projects: bool) -> Result<
 }
 
 fn pack(cfg: &Config, config_path: &Path, db: &Path, projects: bool) -> Result<Created> {
-    let now = chrono::Local::now();
-    let file = folder(cfg).join(format!("{PREFIX}{}.tar.gz", now.format("%Y%m%d-%H%M%S")));
+    // um backup nunca sai por cima de outro: no mesmo segundo, espera o próximo. A restauração cria
+    // uma cópia de segurança, que substituiria o arquivo que a pessoa pediu para restaurar
+    let (now, file) = loop {
+        let now = chrono::Local::now();
+        let file = folder(cfg).join(format!("{PREFIX}{}.tar.gz", now.format("%Y%m%d-%H%M%S")));
+        if !file.exists() {
+            break (now, file);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
     let tmp = file.with_extension("parcial");
     let _ = std::fs::remove_file(&tmp);
     let mut o = std::fs::OpenOptions::new();
@@ -346,6 +354,19 @@ mod tests {
         helper::restore(&a, &copy).unwrap();
         assert!(!wal.exists());
         assert_eq!(name(&a).await, "antes");
+        helper::patient(|| std::fs::remove_dir_all(&root)).unwrap();
+    }
+
+    #[tokio::test]
+    async fn um_backup_nao_substitui_outro() {
+        let root = std::env::temp_dir().join(format!("rb-dois-{}", uuid::Uuid::new_v4()));
+        let (a, path) = server(&root, "antes").await;
+        let first = create(&a, &path, false).await.unwrap().file;
+        let bytes = std::fs::read(&first).unwrap();
+        let second = create(&a, &path, false).await.unwrap().file;
+        assert_ne!(first, second);
+        assert_eq!(std::fs::read(&first).unwrap(), bytes);
+        assert_eq!(existing(&folder(&a)), [second, first]);
         helper::patient(|| std::fs::remove_dir_all(&root)).unwrap();
     }
 

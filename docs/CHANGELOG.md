@@ -4,6 +4,24 @@ Registro contínuo de entregas, decisões técnicas e ajustes. As seções com n
 
 ---
 
+## [0.4.1] - 2026-12-30
+
+Corrige a 0.4.0 no Windows, onde o RustBerth não iniciava, e um caso raro no backup.
+
+### Correções
+- **Windows:** o serviço, a CLI e o setup fechavam ao abrir quando o PATH do sistema tinha `%SystemRoot%`, o que é o normal. Projetos, banco e configuração não eram afetados.
+- **Windows:** com o console em UTF-8, o setup não conseguia criar o serviço e dizia que a senha estava errada.
+- **Backup:** restaurar um backup no mesmo segundo em que ele foi criado o substituía pela cópia de segurança.
+
+### Atualizando da 0.4.0 no Windows
+- Como a 0.4.0 não abre, a atualização pelo painel também não. Baixe e execute o `rustberth-setup-0.4.1-x64.exe` ou o `.msi`: o serviço volta com os dados que já estavam lá.
+- Da 0.3.1, atualize normalmente pelo painel ou com `rustberth update`.
+
+### Projeto
+- O CI atualiza uma instalação da 0.3.1 com o serviço no ar, usa a CLI, abre o aplicativo e remove, num Windows Server.
+
+---
+
 ## [0.4.0] - 2026-12-30
 
 Setup em janela própria, aplicativo para a área de trabalho e linha de comando completa.

@@ -403,24 +403,29 @@ pub fn resume_after_reboot() {
     let _ = Command::new("reg").args(["add", key, "/v", "RustBerthSetup", "/d", &value, "/f"]).creation_flags(0x0800_0000).output();
 }
 
+/// Lê um texto do registro, com as variáveis (`%SystemRoot%`) já trocadas pelo valor.
+fn read_text(root: windows_sys::Win32::System::Registry::HKEY, key: &str, name: &str) -> Option<std::ffi::OsString> {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use windows_sys::Win32::System::Registry::{RegGetValueW, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ};
+    let wide = |s: &str| -> Vec<u16> { std::ffi::OsStr::new(s).encode_wide().chain([0]).collect() };
+    let (key, name) = (wide(key), wide(name));
+    let mut buf = vec![0u16; 32 * 1024];
+    let mut size = (buf.len() * 2) as u32;
+    // SAFETY: o buffer tem o tamanho informado e os textos terminam em zero.
+    let r = unsafe {
+        RegGetValueW(root, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut size)
+    };
+    // o texto acaba no primeiro zero: `size` conta o valor antes da troca das variáveis, e o que
+    // sobra dele fica no buffer
+    (r == 0).then(|| std::ffi::OsString::from_wide(buf.split(|c| *c == 0).next().unwrap_or_default()))
+}
+
 /// Relê o PATH do registro. Quem já estava aberto, como o gerenciador de serviços, só passaria a
 /// ver um programa recém-instalado depois de reiniciar o Windows.
 pub fn refresh_path() {
-    use std::os::windows::ffi::{OsStrExt, OsStringExt};
-    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ};
-    let wide = |s: &str| -> Vec<u16> { std::ffi::OsStr::new(s).encode_wide().chain([0]).collect() };
-    let read = |root: HKEY, key: &str| -> Option<std::ffi::OsString> {
-        let (key, name) = (wide(key), wide("Path"));
-        let mut buf = vec![0u16; 32 * 1024];
-        let mut size = (buf.len() * 2) as u32;
-        // SAFETY: o buffer tem o tamanho informado e os textos terminam em zero.
-        let r = unsafe {
-            RegGetValueW(root, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut size)
-        };
-        (r == 0).then(|| std::ffi::OsString::from_wide(&buf[..(size as usize / 2).saturating_sub(1)]))
-    };
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
     let mut dirs: Vec<PathBuf> = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect();
-    for found in [read(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"), read(HKEY_CURRENT_USER, "Environment")].into_iter().flatten() {
+    for found in [read_text(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", "Path"), read_text(HKEY_CURRENT_USER, "Environment", "Path")].into_iter().flatten() {
         for d in std::env::split_paths(&found) {
             if !d.as_os_str().is_empty() && !dirs.contains(&d) {
                 dirs.push(d);
@@ -429,5 +434,27 @@ pub fn refresh_path() {
     }
     if let Ok(p) = std::env::join_paths(dirs) {
         std::env::set_var("PATH", p);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Na 0.4.0 o resto do valor original vinha junto, com um zero no meio, e o `set_var` derrubava
+    /// o programa em todo Windows com `%SystemRoot%` no PATH.
+    #[test]
+    fn texto_do_registro_com_variaveis() {
+        use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
+        let key = format!(r"Software\RustBerthTeste-{}", uuid::Uuid::new_v4());
+        let full = format!(r"HKCU\{key}");
+        let reg = |args: &[&str]| assert!(Command::new("reg").args(args).output().unwrap().status.success());
+        let raw = r"%SystemRoot%\system32;%SystemRoot%;%SystemRoot%\System32\Wbem;C:\Program Files\RustBerth\";
+        reg(&["add", &full, "/v", "Path", "/t", "REG_EXPAND_SZ", "/d", raw, "/f"]);
+        let read = read_text(HKEY_CURRENT_USER, &key, "Path");
+        reg(&["delete", &full, "/f"]);
+        assert_eq!(read.unwrap().to_string_lossy(), raw.replace("%SystemRoot%", &std::env::var("SystemRoot").unwrap()));
+        assert_eq!(read_text(HKEY_CURRENT_USER, &key, "Path"), None);
+        refresh_path();
     }
 }
