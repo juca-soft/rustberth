@@ -1,5 +1,6 @@
 use crate::{
-    cloudflare::Cloudflare, config::Config, crypto::SecretBox, deploy::Deployer, drivers::Drivers, logs::LogHub,
+    auth::Limiter, cloudflare, config::Config, crypto::SecretBox, deploy::Deployer, drivers::Drivers, github::GitHub,
+    logs::LogHub, metrics::Sampler, ports::PortPool, proxy::Proxy, toolchains::Toolchains, updates::Updater,
 };
 use sqlx::SqlitePool;
 use std::sync::Arc;
@@ -12,6 +13,12 @@ pub struct AppState {
     pub logs: LogHub,
     pub drivers: Arc<Drivers>,
     pub deployer: Deployer,
-    pub cloudflare: Option<Cloudflare>,
-    pub http: reqwest::Client,
+    pub ports: PortPool,
+    pub proxy: Arc<Proxy>,
+    pub github: Arc<GitHub>,
+    pub cloudflare: cloudflare::Slot,
+    pub toolchains: Arc<Toolchains>,
+    pub limiter: Arc<Limiter>,
+    pub metrics: Arc<Sampler>,
+    pub updater: Arc<Updater>,
 }

@@ -1,55 +1,63 @@
-import { Anchor } from "lucide-react";
 import { useState } from "react";
-import { useNavigate } from "react-router";
-import { Button, ErrorNote, Field, Input } from "../components/ui";
-import { setToken } from "../lib/api";
+import { motion } from "motion/react";
+import { Navigate, useNavigate } from "react-router";
+import { Logo } from "../components/Logo";
+import { Button, ErrorNote, Field, Input, PasswordInput, Skeleton } from "../components/ui";
+import { api } from "../lib/api";
+import { useAction, useApi } from "../lib/hooks";
 
 export function Login() {
   const nav = useNavigate();
-  const [token, setT] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const state = useApi(api.authState, []);
+  const [user, setUser] = useState("");
+  const [password, setPassword] = useState("");
+  const { busy, error, run } = useAction();
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    const r = await fetch("/api/projects", { headers: { Authorization: `Bearer ${token.trim()}` } }).catch(() => null);
-    setBusy(false);
-    if (r?.ok) {
-      setToken(token.trim());
-      nav("/projects", { replace: true });
-    } else {
-      setError(r ? "Token incorreto" : "Não consegui falar com o servidor");
-    }
-  };
+  if (state.data?.user) return <Navigate to="/" replace />;
+  if (state.data?.setup_required) return <Navigate to="/setup" replace />;
 
   return (
-    <div className="flex min-h-full items-center justify-center px-4">
-      <form onSubmit={submit} className="enter w-full max-w-sm">
-        <div className="mb-8 flex items-center gap-2">
-          <Anchor size={20} strokeWidth={1.75} />
-          <span className="text-lg font-semibold">RustBerth</span>
+    <div className="flex min-h-full flex-col items-center justify-center bg-side px-4 py-10">
+      <motion.form
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (await run("login", () => api.login(user.trim(), password))) nav("/", { replace: true });
+        }}
+        className="w-full max-w-[400px]"
+      >
+        <div className="mb-7 flex flex-col items-center text-center">
+          <Logo size={52} />
+          <h1 className="mt-5 text-[22px] font-semibold tracking-[-0.02em]">Entrar no RustBerth</h1>
         </div>
-        <h1 className="text-2xl font-semibold tracking-[-0.02em]">Entrar no painel</h1>
-        <p className="mt-2 text-sm text-fg2">Use o token de administrador deste servidor</p>
-        <div className="mt-8 space-y-4">
-          <Field
-            label="Token"
-            hint={
+        <div className="rounded-[18px] bg-frame p-1 ring-1 ring-line ring-inset">
+          <div className="space-y-5 rounded-box bg-surface p-6 ring-1 ring-line max-sm:p-5">
+            {state.error ? (
+              <ErrorNote>Não consegui falar com o servidor: {state.error}</ErrorNote>
+            ) : !state.data ? (
+              <Skeleton className="h-52" />
+            ) : (
               <>
-                Linux: <code className="font-mono">sudo grep admin_token /etc/rustberth/rustberth.toml</code>
+                <Field label="Usuário">
+                  <Input autoFocus autoComplete="username" autoCapitalize="none" value={user} onChange={(e) => setUser(e.target.value)} />
+                </Field>
+                <Field label="Senha">
+                  <PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                </Field>
+                {error && <ErrorNote>{error}</ErrorNote>}
+                <Button type="submit" variant="primary" size="lg" className="w-full" disabled={!!busy || !user.trim() || !password}>
+                  {busy ? "Entrando" : "Entrar"}
+                </Button>
               </>
-            }
-          >
-            <Input mono type="password" autoFocus value={token} onChange={(e) => setT(e.target.value)} />
-          </Field>
-          {error && <ErrorNote>{error}</ErrorNote>}
-          <Button type="submit" variant="primary" size="lg" className="w-full" disabled={!token || busy}>
-            {busy ? "Verificando" : "Entrar"}
-          </Button>
+            )}
+          </div>
         </div>
-      </form>
+        <p className="mt-5 text-center text-[13px] text-fg3">
+          Esqueceu a senha? No servidor, rode <code className="font-mono text-fg2">rustberth user {user.trim() || "usuario"}</code>
+        </p>
+      </motion.form>
     </div>
   );
 }

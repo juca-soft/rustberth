@@ -59,7 +59,7 @@ impl BerthDriver for StaticDriver {
         // Já existe servidor na mesma porta? Só troca a pasta (zero downtime).
         let swapped = {
             let sites = self.sites.lock().unwrap();
-            match sites.get(&ctx.project.id) {
+            match sites.get(&ctx.key) {
                 Some(site) if site.port == port && !site.server.is_finished() => {
                     *site.root.write().unwrap() = root.clone();
                     true
@@ -72,7 +72,7 @@ impl BerthDriver for StaticDriver {
             return Ok(());
         }
 
-        self.stop(&ctx.project).await?;
+        self.stop(&ctx.project, &ctx.key).await?;
         let shared = Arc::new(RwLock::new(root));
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
             .await
@@ -97,20 +97,20 @@ impl BerthDriver for StaticDriver {
         self.sites
             .lock()
             .unwrap()
-            .insert(ctx.project.id.clone(), Site { port, root: shared, server });
+            .insert(ctx.key.clone(), Site { port, root: shared, server });
         Ok(())
     }
 
-    async fn stop(&self, project: &Project) -> Result<()> {
-        if let Some(site) = self.sites.lock().unwrap().remove(&project.id) {
+    async fn stop(&self, _project: &Project, key: &str) -> Result<()> {
+        if let Some(site) = self.sites.lock().unwrap().remove(key) {
             site.server.abort();
         }
         Ok(())
     }
 
-    async fn status(&self, project: &Project) -> Result<RuntimeStatus> {
+    async fn status(&self, _project: &Project, key: &str) -> Result<RuntimeStatus> {
         let sites = self.sites.lock().unwrap();
-        Ok(match sites.get(&project.id) {
+        Ok(match sites.get(key) {
             Some(s) if !s.server.is_finished() => RuntimeStatus::Running { pid: Some(std::process::id()) },
             _ => RuntimeStatus::Stopped,
         })

@@ -46,12 +46,21 @@ pub async fn fetch(
     }
 }
 
+/// Configuração do git com o token, por variável de ambiente: não vai para o .git/config nem
+/// aparece na lista de processos.
+pub fn auth_env(token: &str) -> [(&'static str, String); 3] {
+    let basic = B64.encode(format!("x-access-token:{token}"));
+    [
+        ("GIT_CONFIG_COUNT", "1".into()),
+        ("GIT_CONFIG_KEY_0", "http.extraHeader".into()),
+        ("GIT_CONFIG_VALUE_0", format!("Authorization: Basic {basic}")),
+    ]
+}
+
 fn git(token: Option<&str>) -> Command {
     let mut c = Command::new("git");
-    // Token só via header, nunca gravado no .git/config.
     if let Some(t) = token {
-        let basic = B64.encode(format!("x-access-token:{t}"));
-        c.args(["-c", &format!("http.extraHeader=Authorization: Basic {basic}")]);
+        c.envs(auth_env(t));
     }
     c.env("GIT_TERMINAL_PROMPT", "0");
     c
@@ -74,12 +83,14 @@ async fn fetch_git(
         run_logged(c, project_dir, &[], log).await.context("git clone falhou")?;
     }
 
+    // o endereço do projeto pode ter mudado depois do primeiro clone
+    git_output(&cache, &["remote", "set-url", "origin", url]).await?;
     log.info(format!("buscando {git_ref}")).await;
     let mut c = git(token);
     c.args(["fetch", "--prune", "origin", "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"]);
     run_logged(c, &cache, &[], log).await.context("git fetch falhou")?;
 
-    let sha = git_output(&cache, &["rev-parse", &format!("{git_ref}^{{commit}}")]).await?;
+    let sha = git_output(&cache, &["rev-parse", "--verify", "--end-of-options", &format!("{git_ref}^{{commit}}")]).await?;
     let message = git_output(&cache, &["log", "-1", "--format=%s", &sha]).await.ok();
     let author = git_output(&cache, &["log", "-1", "--format=%an", &sha]).await.ok();
     log.info(format!("commit {} — {}", &sha[..sha.len().min(7)], message.as_deref().unwrap_or(""))).await;

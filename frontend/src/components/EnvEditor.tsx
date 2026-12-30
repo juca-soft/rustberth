@@ -1,6 +1,7 @@
-import { Minus, Plus } from "lucide-react";
+import { Eye, EyeOff, Minus, Plus } from "lucide-react";
+import { useState } from "react";
 import type { EnvVar } from "../lib/api";
-import { Button, cx, Input } from "./ui";
+import { Button, Input } from "./ui";
 
 /** Lê um .env colado ("CHAVE=valor" por linha, ignora comentários e aspas). */
 export function parseDotenv(text: string): EnvVar[] {
@@ -12,32 +13,38 @@ export function parseDotenv(text: string): EnvVar[] {
     if (!m) continue;
     let value = m[2].trim();
     if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
-    out.push({ key: m[1], value, scope: "both" });
+    out.push({ key: m[1], value, scope: "both", target: "all" });
   }
   return out;
 }
 
+/** As coladas substituem as de mesmo nome, mantendo onde cada uma vale. */
 function merge(base: EnvVar[], incoming: EnvVar[]): EnvVar[] {
-  const map = new Map(base.filter((v) => v.key).map((v) => [v.key, v]));
-  for (const v of incoming) map.set(v.key, { ...v, scope: map.get(v.key)?.scope ?? v.scope });
-  return [...map.values()];
+  const out = base.filter((v) => v.key);
+  for (const v of incoming) {
+    const same = out.findIndex((o) => o.key === v.key);
+    if (same >= 0) out[same] = { ...out[same], value: v.value };
+    else out.push(v);
+  }
+  return out;
 }
 
-export function EnvEditor({ value, onChange }: { value: EnvVar[]; onChange: (v: EnvVar[]) => void }) {
-  const rows = value.length ? value : [{ key: "", value: "", scope: "both" as const }];
+const EMPTY: EnvVar = { key: "", value: "", scope: "both", target: "all" };
+/** `environments` mostra em que ambiente cada variável vale. */
+export function EnvEditor({ value, onChange, environments }: { value: EnvVar[]; onChange: (v: EnvVar[]) => void; environments?: boolean }) {
+  const [show, setShow] = useState(false);
+  const rows = value.length ? value : [EMPTY];
   const update = (i: number, patch: Partial<EnvVar>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  // no espaço estreito, chave e valor ficam em cima e as opções embaixo
+  const select = "h-10 min-w-0 rounded-field border border-line-strong/70 bg-surface px-2 text-[13px] text-fg @2xl:w-40 @2xl:shrink-0";
 
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-[1fr_1.4fr_9rem_2.25rem] gap-2 text-[13px] text-fg2 max-sm:hidden">
-        <span>Chave</span>
-        <span>Valor</span>
-        <span>Usar em</span>
-      </div>
+    <div className="@container space-y-3">
       {rows.map((r, i) => (
-        <div key={i} className="grid grid-cols-[1fr_1.4fr_9rem_2.25rem] gap-2 max-sm:grid-cols-[1fr_2.25rem]">
+        <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.5rem] gap-2 border-b border-line pb-3 @2xl:flex @2xl:border-0 @2xl:pb-0">
           <Input
             mono
+            aria-label="Chave"
             placeholder="EXEMPLO_NOME"
             value={r.key}
             onChange={(e) => update(i, { key: e.target.value.replace(/\s/g, "_").toUpperCase() })}
@@ -52,29 +59,35 @@ export function EnvEditor({ value, onChange }: { value: EnvVar[]; onChange: (v: 
               }
             }}
           />
-          <Input mono placeholder="valor" type="password" autoComplete="off" value={r.value} onChange={(e) => update(i, { value: e.target.value })} className="max-sm:col-start-1" />
-          <select
-            value={r.scope}
-            onChange={(e) => update(i, { scope: e.target.value as EnvVar["scope"] })}
-            className="h-9 rounded-md border border-line bg-surface px-2 text-[13px] text-fg max-sm:col-start-1"
-          >
+          <Input mono aria-label={`Valor de ${r.key || "nova variável"}`} placeholder="valor" type={show ? "text" : "password"} autoComplete="off" value={r.value} onChange={(e) => update(i, { value: e.target.value })} />
+          <select aria-label="Usar em" value={r.scope} onChange={(e) => update(i, { scope: e.target.value as EnvVar["scope"] })} className={select}>
             <option value="both">Build e execução</option>
             <option value="build">Só build</option>
             <option value="runtime">Só execução</option>
           </select>
+          {environments && (
+            <select aria-label="Ambiente" value={r.target} onChange={(e) => update(i, { target: e.target.value as EnvVar["target"] })} className={select}>
+              <option value="all">Todos os ambientes</option>
+              <option value="production">Só produção</option>
+              <option value="preview">Só preview</option>
+            </select>
+          )}
           <button
             type="button"
             aria-label="Remover variável"
             onClick={() => onChange(rows.filter((_, j) => j !== i))}
-            className={cx("flex h-9 items-center justify-center rounded-md border border-line text-fg3 hover:bg-raised hover:text-fg max-sm:row-start-1 max-sm:col-start-2")}
+            className="col-start-3 row-start-1 flex size-10 shrink-0 items-center justify-center rounded-field text-fg3 hover:bg-raised hover:text-fg"
           >
             <Minus size={16} strokeWidth={1.5} />
           </button>
         </div>
       ))}
-      <div className="flex items-center justify-between gap-4">
-        <Button type="button" size="sm" icon={<Plus size={16} strokeWidth={1.5} />} onClick={() => onChange([...rows, { key: "", value: "", scope: "both" }])}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button type="button" size="sm" icon={<Plus size={16} strokeWidth={1.5} />} onClick={() => onChange([...rows, EMPTY])}>
           Adicionar
+        </Button>
+        <Button type="button" size="sm" variant="ghost" icon={show ? <EyeOff size={16} strokeWidth={1.5} /> : <Eye size={16} strokeWidth={1.5} />} onClick={() => setShow(!show)}>
+          {show ? "Esconder valores" : "Mostrar valores"}
         </Button>
         <span className="text-xs text-fg3">Dica: cole um .env inteiro no campo de chave</span>
       </div>

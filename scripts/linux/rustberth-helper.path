@@ -1,0 +1,12 @@
+# O serviço roda sem privilégios. Quando o painel pede uma atualização ou a remoção, ele grava
+# este arquivo e o systemd inicia o ajudante como root.
+
+[Unit]
+Description=RustBerth: pedidos de atualização e remoção
+
+[Path]
+PathExists=/run/rustberth/request.json
+Unit=rustberth-helper.service
+
+[Install]
+WantedBy=multi-user.target

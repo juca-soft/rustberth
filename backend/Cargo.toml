@@ -1,6 +1,6 @@
 [package]
 name = "rustberth"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "PaaS self-hosted leve: deploy estilo Vercel para Linux e Windows Server"
 license = "MIT"
@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
+argon2 = "0.5"
 async-trait = "0.1"
 axum = { version = "0.8", features = ["macros"] }
 base64 = "0.22"
@@ -20,13 +21,18 @@ clap = { version = "4", features = ["derive", "env"] }
 futures = "0.3"
 hex = "0.4"
 hmac = "0.12"
+hyper = "1"
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 mime_guess = "2"
 rand = "0.8"
+ring = "0.17"
+rpassword = "7"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 rust-embed = "8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+sysinfo = { version = "0.40", default-features = false, features = ["system", "disk"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "chrono", "macros"] }
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
@@ -43,9 +49,11 @@ walkdir = "2"
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
+windows-service = "0.8"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Security",
+    "Win32_Security_Authentication_Identity",
     "Win32_System_JobObjects",
     "Win32_System_Threading",
 ] }
@@ -61,13 +69,15 @@ publicando pelo Cloudflare Tunnel."""
 section = "net"
 priority = "optional"
 depends = "$auto, adduser, git, python3, python3-venv, ca-certificates, curl"
-recommends = "docker.io | podman-docker"
+recommends = "docker.io | podman-docker, docker-compose-v2 | docker-compose-plugin | docker-compose"
 suggests = "nodejs, cloudflared"
 maintainer-scripts = "../packaging/deb/"
 conf-files = []
 assets = [
     ["target/release/rustberth", "usr/bin/", "755"],
     ["../scripts/linux/rustberth.service", "lib/systemd/system/rustberth.service", "644"],
+    ["../scripts/linux/rustberth-helper.path", "lib/systemd/system/rustberth-helper.path", "644"],
+    ["../scripts/linux/rustberth-helper.service", "lib/systemd/system/rustberth-helper.service", "644"],
     ["../README.md", "usr/share/doc/rustberth/README.md", "644"],
     ["../docs/ARQUITETURA.md", "usr/share/doc/rustberth/ARQUITETURA.md", "644"],
 ]

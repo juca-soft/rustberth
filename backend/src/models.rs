@@ -63,6 +63,25 @@ pub enum EnvScope {
     Both,
 }
 
+/// Onde a variável vale. O valor do ambiente específico ganha do `all`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "TEXT", rename_all = "lowercase")]
+pub enum EnvTarget {
+    #[default]
+    All,
+    Production,
+    Preview,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "TEXT", rename_all = "lowercase")]
+pub enum Environment {
+    Production,
+    Preview,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct Project {
     pub id: String,
@@ -90,6 +109,35 @@ pub struct Project {
     pub created_at: String,
     pub updated_at: String,
     pub framework: Option<String>,
+    pub cpu_limit: Option<f64>,
+    pub memory_limit_mb: Option<i64>,
+    pub previews_enabled: bool,
+}
+
+/// Preview de uma branch (e do PR dela, se houver).
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct Preview {
+    pub id: String,
+    pub project_id: String,
+    pub branch: String,
+    pub slug: String,
+    pub pr_number: Option<i64>,
+    pub port: Option<i64>,
+    pub hostname: Option<String>,
+    pub comment_id: Option<i64>,
+    pub active_deployment_id: Option<String>,
+    pub created_at: String,
+    pub closed_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct Domain {
+    pub hostname: String,
+    pub project_id: String,
+    /// pending | active | manual | error
+    pub status: String,
+    pub error: Option<String>,
+    pub created_at: String,
 }
 
 /// Projeto com o resumo do último deploy (cards da listagem).
@@ -151,6 +199,13 @@ pub struct ProjectInput {
     pub desktop_session: bool,
     #[serde(default)]
     pub framework: Option<String>,
+    #[serde(default)]
+    pub cpu_limit: Option<f64>,
+    #[serde(default)]
+    pub memory_limit_mb: Option<i64>,
+    /// Sem valor: ligado, exceto no driver native (um bot não pode rodar em dobro).
+    #[serde(default)]
+    pub previews_enabled: Option<bool>,
 }
 
 fn default_branch() -> String {
@@ -189,14 +244,45 @@ impl ProjectInput {
             }
             _ => {}
         }
-        if self.root_dir.contains("..") || self.output_dir.contains("..") {
-            return Err("root_dir/output_dir não podem conter '..'".into());
+        if [&self.root_dir, &self.output_dir, &self.dockerfile_path].iter().any(|p| p.contains("..")) {
+            return Err("root_dir, output_dir e dockerfile_path não podem conter '..'".into());
+        }
+        if self.resolved_slug().is_empty() {
+            return Err("o nome precisa ter ao menos uma letra ou número".into());
+        }
+        if self.cpu_limit.is_some_and(|c| !(0.05..=256.0).contains(&c)) {
+            return Err("limite de CPU deve ficar entre 0,05 e 256 núcleos".into());
+        }
+        if self.memory_limit_mb.is_some_and(|m| m < 32) {
+            return Err("limite de memória deve ser de pelo menos 32 MB".into());
+        }
+        if let Some(h) = self.hostname.as_deref().filter(|h| !h.is_empty()) {
+            normalize_hostname(h)?;
         }
         Ok(())
     }
 
     pub fn resolved_slug(&self) -> String {
         slugify(self.slug.as_deref().unwrap_or(&self.name))
+    }
+}
+
+/// Valida e normaliza um domínio (`App.Cliente.com.br` → `app.cliente.com.br`).
+pub fn normalize_hostname(h: &str) -> Result<String, String> {
+    let h = h.trim().trim_end_matches('.').to_ascii_lowercase();
+    let ok = h.len() <= 253
+        && h.contains('.')
+        && h.split('.').all(|l| {
+            !l.is_empty()
+                && l.len() <= 63
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+                && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        });
+    if ok {
+        Ok(h)
+    } else {
+        Err(format!("domínio inválido: {h} (use só o nome, sem https:// nem caminho)"))
     }
 }
 
@@ -237,6 +323,11 @@ pub struct Deployment {
     pub created_at: String,
     pub started_at: Option<String>,
     pub finished_at: Option<String>,
+    pub environment: Environment,
+    pub branch: Option<String>,
+    pub preview_id: Option<String>,
+    /// Porta em que esta versão roda. `None` = a porta fixa do projeto.
+    pub port: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -244,6 +335,8 @@ pub struct EnvVar {
     pub key: String,
     pub value: String,
     pub scope: EnvScope,
+    #[serde(default)]
+    pub target: EnvTarget,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -257,7 +350,15 @@ pub enum RuntimeStatus {
 
 #[cfg(test)]
 mod tests {
-    use super::slugify;
+    use super::{normalize_hostname, slugify};
+
+    #[test]
+    fn dominio() {
+        assert_eq!(normalize_hostname(" App.Cliente.com.br ").unwrap(), "app.cliente.com.br");
+        for ruim in ["localhost", "https://a.com", "a.com/x", "-a.com", "a..com", "a b.com"] {
+            assert!(normalize_hostname(ruim).is_err(), "{ruim}");
+        }
+    }
 
     #[test]
     fn slug() {

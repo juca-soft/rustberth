@@ -9,6 +9,12 @@ pub struct Config {
     /// Endereço do painel/API. Mantenha em 127.0.0.1 e exponha via túnel + Cloudflare Access.
     #[serde(default = "default_listen")]
     pub listen: String,
+    /// Proxy dos domínios dos projetos. O Cloudflare Tunnel aponta para cá.
+    #[serde(default = "default_proxy_listen")]
+    pub proxy_listen: String,
+    /// Endereço público do painel (ex.: https://painel.cliente.com). Usado no webhook e nos links do GitHub.
+    #[serde(default)]
+    pub public_url: Option<String>,
     /// Pasta de dados (banco, releases, logs, chave mestra).
     pub data_dir: PathBuf,
     /// Faixa de portas internas alocadas aos projetos.
@@ -27,6 +33,9 @@ pub struct Config {
     pub container: ContainerConfig,
     #[serde(default)]
     pub agent: AgentConfig,
+    /// De onde vêm as versões novas do RustBerth.
+    #[serde(default)]
+    pub update: crate::updates::UpdateConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -37,10 +46,15 @@ pub struct AuthConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GithubConfig {
-    /// Token fine-grained (Contents: read, Metadata: read). Fase 3: GitHub App.
+    /// Token fine-grained, alternativa ao GitHub App conectado pelo painel.
     pub token: Option<String>,
     /// Segredo usado para validar X-Hub-Signature-256.
     pub webhook_secret: String,
+    /// GitHub Enterprise: endereço da API e do site. Vazio = github.com.
+    #[serde(default)]
+    pub api_url: Option<String>,
+    #[serde(default)]
+    pub web_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -93,6 +107,9 @@ impl Default for AgentConfig {
 fn default_listen() -> String {
     "127.0.0.1:29100".into()
 }
+fn default_proxy_listen() -> String {
+    "127.0.0.1:29102".into()
+}
 fn default_agent_listen() -> String {
     "127.0.0.1:29101".into()
 }
@@ -116,6 +133,17 @@ impl Config {
     }
     pub fn master_key_path(&self) -> PathBuf {
         self.data_dir.join("master.key")
+    }
+    /// Endereço do painel visto da própria máquina.
+    pub fn local_url(&self) -> String {
+        format!("http://{}", self.listen.replace("0.0.0.0", "127.0.0.1").replace("[::]", "[::1]"))
+    }
+
+    pub fn proxy_port(&self) -> u16 {
+        self.proxy_listen.rsplit(':').next().and_then(|p| p.parse().ok()).unwrap_or(29102)
+    }
+    pub fn toolchains_dir(&self) -> PathBuf {
+        self.data_dir.join("toolchains")
     }
     pub fn project_dir(&self, slug: &str) -> PathBuf {
         self.data_dir.join("projects").join(slug)
@@ -174,6 +202,8 @@ pub fn template(data_dir: &Path) -> String {
     };
     format!(
         r#"listen = "127.0.0.1:29100"
+proxy_listen = "127.0.0.1:29102"
+# public_url = "https://painel.cliente.com"   # endereço do painel na internet (webhook do GitHub)
 data_dir = {data_dir:?}
 port_range = [29110, 29199]
 keep_releases = 5
@@ -188,10 +218,12 @@ command = {container_cmd}
 listen = "127.0.0.1:29101"
 token = "{agent}"
 
+# O GitHub é conectado pelo painel. Use isto só se preferir um token fixo:
 # [github]
 # token = "github_pat_..."
 # webhook_secret = "{webhook}"
 
+# A Cloudflare também é conectada pelo painel. Use isto só se preferir pelo arquivo:
 # [cloudflare]
 # api_token = "..."      # Account/Cloudflare Tunnel:Edit + Zone/DNS:Edit
 # account_id = "..."

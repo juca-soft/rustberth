@@ -29,6 +29,10 @@ pub struct InspectBody {
 }
 
 pub async fn inspect_repo(State(st): State<AppState>, Json(body): Json<InspectBody>) -> ApiResult<Json<InspectResult>> {
+    let engine = {
+        let cfg = st.cfg.clone();
+        tokio::task::spawn_blocking(move || crate::system::engine_version(&cfg.container.command).is_some())
+    };
     let result = match body.source_type {
         SourceType::Local => {
             let path = PathBuf::from(body.local_path.filter(|p| !p.trim().is_empty()).ok_or_else(|| ApiError::BadRequest("informe o caminho da pasta".into()))?);
@@ -37,9 +41,10 @@ pub async fn inspect_repo(State(st): State<AppState>, Json(body): Json<InspectBo
         SourceType::Github | SourceType::Git => {
             let url = body.repo_url.filter(|u| !u.trim().is_empty()).ok_or_else(|| ApiError::BadRequest("informe a URL do repositório".into()))?;
             let url = normalize_url(&url);
-            let token = (body.source_type == SourceType::Github)
-                .then(|| st.cfg.github.as_ref().and_then(|g| g.token.clone()))
-                .flatten();
+            let token = match body.source_type {
+                SourceType::Github => st.github.token_for(&url).await?,
+                _ => None,
+            };
             let cache = st.cfg.data_dir.join("cache").join("inspect");
             let branch = body.branch;
             tokio::task::spawn_blocking(move || inspect::git_repo(&url, branch.as_deref(), &cache, token.as_deref()))
@@ -47,7 +52,9 @@ pub async fn inspect_repo(State(st): State<AppState>, Json(body): Json<InspectBo
                 .map_err(anyhow::Error::from)?
         }
     };
-    result.map(Json).map_err(|e| ApiError::BadRequest(format!("{e:#}")))
+    let mut result = result.map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    result.container_engine = engine.await.unwrap_or(false);
+    Ok(Json(result))
 }
 
 /// `github.com/user/repo` ou `user/repo` → URL https clonável.
@@ -81,13 +88,13 @@ pub async fn system_info(State(st): State<AppState>) -> Json<Value> {
         "version": env!("CARGO_PKG_VERSION"),
         "os": std::env::consts::OS,
         "listen": c.listen,
+        "proxy_listen": c.proxy_listen,
         "data_dir": c.data_dir,
         "port_range": c.port_range,
         "keep_releases": c.keep_releases,
         "container_command": c.container.command.join(" "),
         "agent_listen": c.agent.listen,
-        "github": c.github.as_ref().map(|g| json!({ "token": g.token.is_some() })),
-        "cloudflare": c.cloudflare.as_ref().map(|cf| json!({ "account_id": cf.account_id, "tunnel_id": cf.tunnel_id })),
+        "cloudflare": st.cloudflare.current().map(|cf| json!({ "account_id": cf.ids().0, "tunnel_id": cf.ids().1 })),
     }))
 }
 

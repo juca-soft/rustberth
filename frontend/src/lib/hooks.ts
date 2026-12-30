@@ -14,7 +14,7 @@ export function useApi<T>(load: () => Promise<T>, deps: unknown[], pollMs?: numb
       setData(d);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     } finally {
       setLoading(false);
     }
@@ -34,6 +34,28 @@ export function useApi<T>(load: () => Promise<T>, deps: unknown[], pollMs?: numb
   return { data, error, loading, reload, setData };
 }
 
+export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Roda uma ação por vez, com o nome dela em `busy` e a falha em `error`. */
+export function useAction() {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = useCallback(async (name: string, fn: () => Promise<unknown>) => {
+    setBusy(name);
+    setError(null);
+    try {
+      await fn();
+      return true;
+    } catch (e) {
+      setError(errorText(e));
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+  return { busy, error, setError, run };
+}
+
 /** Tema: segue o sistema até a pessoa escolher. */
 export type Theme = "dark" | "light";
 
@@ -50,9 +72,27 @@ export function initialTheme(): Theme {
 export function applyTheme(t: Theme) {
   document.documentElement.classList.remove("dark", "light");
   document.documentElement.classList.add(t);
-  try {
-    localStorage.setItem("rustberth.theme", t);
-  } catch {
-    /* sem storage */
-  }
+}
+
+/** Tema atual, igual em todas as telas abertas. */
+export function useTheme(): [Theme, (t: Theme) => void] {
+  const [theme, set] = useState<Theme>(initialTheme);
+  useEffect(() => {
+    const on = () => set(initialTheme());
+    window.addEventListener("rustberth:theme", on);
+    return () => window.removeEventListener("rustberth:theme", on);
+  }, []);
+  return [
+    theme,
+    (t) => {
+      applyTheme(t);
+      set(t);
+      try {
+        localStorage.setItem("rustberth.theme", t);
+      } catch {
+        /* sem storage: vale só nesta visita */
+      }
+      window.dispatchEvent(new Event("rustberth:theme"));
+    },
+  ];
 }
