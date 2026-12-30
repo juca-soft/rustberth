@@ -2,6 +2,7 @@
 
 mod agent;
 mod api;
+mod auth;
 mod cloudflare;
 mod config;
 mod crypto;
@@ -164,6 +165,7 @@ async fn serve(cfg: config::Config, stop: impl std::future::Future<Output = ()> 
         proxy: proxy.clone(),
         github,
         cloudflare,
+        limiter: Default::default(),
     };
 
     let app = api::router(state)

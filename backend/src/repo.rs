@@ -577,3 +577,56 @@ pub fn env_for(vars: Vec<EnvVar>, environment: Environment) -> Vec<EnvVar> {
 }
 
 // ---------- usuários e sessões ----------
+
+pub async fn count_users(db: &SqlitePool) -> sqlx::Result<i64> {
+    sqlx::query_scalar("SELECT COUNT(*) FROM users").fetch_one(db).await
+}
+
+/// (id, hash da senha)
+pub async fn find_user(db: &SqlitePool, username: &str) -> sqlx::Result<Option<(String, String)>> {
+    sqlx::query_as("SELECT id, password_hash FROM users WHERE username = ?").bind(username).fetch_optional(db).await
+}
+
+/// Cria o usuário ou troca a senha dele. As sessões abertas caem.
+pub async fn save_user(db: &SqlitePool, username: &str, hash: &str) -> sqlx::Result<String> {
+    sqlx::query(
+        "INSERT INTO users (id, username, password_hash) VALUES (?,?,?)
+         ON CONFLICT (username) DO UPDATE SET password_hash = excluded.password_hash",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(username)
+    .bind(hash)
+    .execute(db)
+    .await?;
+    let id: String = sqlx::query_scalar("SELECT id FROM users WHERE username = ?").bind(username).fetch_one(db).await?;
+    sqlx::query("DELETE FROM sessions WHERE user_id = ?").bind(&id).execute(db).await?;
+    Ok(id)
+}
+
+pub async fn create_session(db: &SqlitePool, token_hash: &str, user_id: &str, days: i64) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM sessions WHERE expires_at < ?").bind(now()).execute(db).await?;
+    let expires = (chrono::Utc::now() + chrono::Duration::days(days)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    sqlx::query("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?,?,?)")
+        .bind(token_hash)
+        .bind(user_id)
+        .bind(expires)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Nome do usuário dono da sessão, se ela ainda vale.
+pub async fn session_user(db: &SqlitePool, token_hash: &str) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar(
+        "SELECT u.username FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?",
+    )
+    .bind(token_hash)
+    .bind(now())
+    .fetch_optional(db)
+    .await
+}
+
+pub async fn delete_session(db: &SqlitePool, token_hash: &str) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM sessions WHERE token_hash = ?").bind(token_hash).execute(db).await?;
+    Ok(())
+}

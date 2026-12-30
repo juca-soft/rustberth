@@ -1,3 +1,4 @@
+mod auth;
 mod catalog;
 mod deployments;
 mod domains;
@@ -10,6 +11,7 @@ mod webhooks;
 use crate::{error::ApiError, state::AppState};
 use axum::{
     extract::{Request, State},
+    http::HeaderMap,
     middleware::{self, Next},
     response::Response,
     routing::{delete, get, post},
@@ -54,10 +56,16 @@ pub fn router(state: AppState) -> Router {
         .route("/github/repos", get(github::repos))
         .route("/system/doctor", get(system::doctor))
         .route("/settings", get(system::get_settings).put(system::put_settings))
+        .route("/auth/password", post(auth::change_password))
+        .route("/auth/users", post(auth::save_user))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_admin));
 
     let api = Router::new()
         .route("/health", get(|| async { Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") })) }))
+        .route("/auth/state", get(auth::state))
+        .route("/auth/setup", post(auth::setup))
+        .route("/auth/login", post(auth::login))
+        .route("/auth/logout", post(auth::logout))
         .route("/github/callback", get(github::callback))
         .route("/github/installed", get(github::installed))
         .merge(protected)
@@ -69,23 +77,26 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-/// Token de admin via `Authorization: Bearer` ou `?token=` (EventSource não envia headers).
+/// `Authorization: Bearer <admin_token>` (CLI e automações) ou a sessão do painel.
 async fn require_admin(State(st): State<AppState>, req: Request, next: Next) -> Result<Response, ApiError> {
-    let expected = st.cfg.auth.admin_token.as_bytes();
-    let from_header = req
-        .headers()
+    if has_admin_token(&st, req.headers()) {
+        return Ok(next.run(req).await);
+    }
+    if crate::auth::current_user(&st.db, req.headers()).await?.is_none() {
+        return Err(ApiError::Unauthorized);
+    }
+    if !req.method().is_safe() && !crate::auth::same_origin(req.headers()) {
+        return Err(ApiError::Forbidden("pedido vindo de outro site".into()));
+    }
+    Ok(next.run(req).await)
+}
+
+fn has_admin_token(st: &AppState, headers: &HeaderMap) -> bool {
+    headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
-        .map(str::to_owned);
-    let from_query = req.uri().query().and_then(|q| {
-        q.split('&').find_map(|kv| kv.strip_prefix("token=").map(str::to_owned))
-    });
-    let given = from_header.or(from_query).unwrap_or_default();
-    if !constant_eq(given.as_bytes(), expected) {
-        return Err(ApiError::Unauthorized);
-    }
-    Ok(next.run(req).await)
+        .is_some_and(|t| constant_eq(t.as_bytes(), st.cfg.auth.admin_token.as_bytes()))
 }
 
 fn constant_eq(a: &[u8], b: &[u8]) -> bool {
