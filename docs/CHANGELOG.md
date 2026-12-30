@@ -1,6 +1,26 @@
 # CHANGELOG — RustBerth
 
-Registro contínuo de entregas, decisões técnicas e ajustes.
+Registro contínuo de entregas, decisões técnicas e ajustes. As seções com número de versão viram as notas da release.
+
+---
+
+## [0.3.0] - 2026-12-30
+
+### Novidades
+- **Assistente do primeiro acesso:** depois de instalar, o navegador guia a criação do administrador, o nome do servidor, as ferramentas, o GitHub, a Cloudflare e as atualizações. `rustberth link` mostra o link com o código.
+- **Atualização pelo painel:** avisa quando há versão nova, mostra o que muda e instala na hora ou sozinho no horário escolhido. Copia o banco antes e, no Linux, volta para a versão anterior se a nova não responder. Também em `rustberth update`.
+- **Remoção:** pelo painel ou com `rustberth uninstall`, escolhendo manter projetos, configuração, logs e ferramentas.
+- **Painel redesenhado:** visão geral com CPU, memória e disco, busca com Ctrl+K, menu recolhível e telas novas de configuração.
+- **Cloudflare pelo painel:** cole o token e escolha o túnel, sem editar o `rustberth.toml`.
+- **Instalação em um comando** no Debian e no Ubuntu, com conferência da soma.
+
+### Muda na atualização
+- O painel deixa de aceitar o token no login e em `?token=`. Quem vem da 0.2.0 cria o administrador com o código de `sudo rustberth link`. O cabeçalho `Bearer` continua valendo.
+- O `setup` do terminal não cria mais o administrador: isso agora é no assistente.
+
+### Projeto
+- Workflows de CI e de publicação de versões por tag.
+- README com prints e decisões D11 a D14 em `docs/DECISOES.md`.
 
 ---
 

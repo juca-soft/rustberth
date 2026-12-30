@@ -121,3 +121,39 @@ O preview é da branch, não do pull request: o mesmo endereço vale antes, dura
 **Data:** 2026-12-30
 
 Um Compose no repositório costuma ser para desenvolvimento, então ele é oferecido na criação do projeto e só vale se for escolhido. O RustBerth publica apenas a porta do serviço web, em `127.0.0.1`, e ignora as portas que os outros serviços pedem. A troca de versão do Compose tem alguns segundos fora do ar.
+
+## D11. Ajudante com root só para atualizar e remover
+
+**Data:** 2026-12-30
+
+O serviço roda com o usuário `rustberth`. Para trocar o próprio pacote, ele deixa um pedido em `/run/rustberth`, e uma unit do systemd inicia o `rustberth helper` como root, que faz o trabalho e termina.
+
+- **Por que não `sudo` ou serviço como root:** o `serve` executa builds de terceiros. Com root nele, um build malicioso teria a máquina inteira.
+- **O que o pedido pode dizer:** atualizar, ou remover e o que manter. Nunca um endereço, um arquivo ou uma versão.
+- **Limite conhecido:** no Linux o usuário `rustberth` está no grupo `docker`, que já equivale a root. O ajudante não piora isso e continua certo para quem usa Podman ou só sites estáticos.
+
+## D12. Atualização pelas releases do GitHub
+
+**Data:** 2026-12-30
+
+As versões vêm da última release do repositório, com a soma SHA-256 que o GitHub calcula para cada arquivo.
+
+- **Por que não um repositório apt:** seria mais uma infraestrutura e uma chave para cuidar, e não serve ao Windows.
+- **Confiança:** quem publica no repositório publica para os servidores. A soma protege o download, não uma conta comprometida. Assinar os pacotes com chave fora do GitHub fica para depois.
+- **Instalar sozinho:** vem desligado. No Linux, o assistente sugere ligar e a pessoa confirma. No Windows não sugere, porque lá não há volta automática.
+- **Fork:** troque `repo` em `[update]`.
+
+## D13. Primeiro acesso pelo navegador
+
+**Data:** 2026-12-30
+
+A configuração é um assistente no painel, no modelo dos controladores de rede: administrador, nome, ambiente, GitHub, domínios e atualizações. O `setup` do terminal fica só com o que precisa de root.
+
+- **Código:** sem ele, quem alcançasse o painel antes do dono criaria o administrador.
+- **Retomada:** fechar o navegador no meio não perde nada; o assistente volta até ser concluído. Servidores que já tinham projetos não passam por ele.
+
+## D14. A remoção pergunta o que manter
+
+**Data:** 2026-12-30
+
+`rustberth uninstall` e o painel oferecem manter projetos, configuração, logs e ferramentas, tudo marcado por padrão. Apagar é sempre uma escolha explícita. Programas do sistema, como Docker e Git, nunca são removidos, porque outros podem depender deles.

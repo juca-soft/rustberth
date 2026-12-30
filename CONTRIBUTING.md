@@ -58,7 +58,7 @@ Use o escopo conforme a parte afetada, seguindo a estrutura do repositório:
 - `proxy`: proxy reverso, domínios e Cloudflare
 - `db`: SQLite e migrações (`backend/migrations/`)
 - `cli`: comandos do binário
-- `instalador`: `setup`, `doctor`, `packaging/` e `scripts/`
+- `instalador`: `setup`, `doctor`, atualização, remoção, `packaging/` e `scripts/`
 - `painel`: interface em React (`frontend/`)
 
 Se a mudança for geral, omita o escopo: `docs: atualizar README`.
@@ -90,6 +90,20 @@ Quando um commit resolve uma issue, adicione o rodapé:
 ```
 Closes #1
 ```
+
+## Publicar uma versão
+
+Os servidores instalados encontram a versão nova pela última release do GitHub, então publicar é o mesmo que oferecer a atualização a todos.
+
+1. Suba a versão em `backend/Cargo.toml` e em `frontend/package.json` (com `npm version X.Y.Z --no-git-tag-version`), rode `cargo check` para atualizar o `Cargo.lock` e troque a versão no README.
+2. Escreva a seção `## [X.Y.Z] - AAAA-MM-DD` no [changelog](docs/CHANGELOG.md), para quem usa. Ela vira as notas mostradas no painel.
+3. Depois do merge na `main`, crie a tag:
+
+```bash
+git tag vX.Y.Z && git push origin vX.Y.Z
+```
+
+O workflow confere se a tag bate com as versões, testa, gera os pacotes, instala o `.deb` numa máquina limpa e só então publica. Os nomes dos arquivos são os que `backend/src/updates.rs` procura: mudar um exige mudar o outro.
 
 ## Código de terceiros
 

@@ -1,4 +1,4 @@
-# RustBerth — Arquitetura (v0.4)
+# RustBerth — Arquitetura (v0.5)
 
 > "Vercel privada" para servidores próprios e de clientes, em **Linux** e **Windows / Windows Server**.
 > Um único binário em Rust com o painel React embutido.
@@ -66,11 +66,12 @@ São três causas clássicas, e a arquitetura ataca as três:
 
 | Componente | Onde fica | O que faz |
 |------------|-----------|-----------|
-| **Painel** | `frontend/`, embutido por `web.rs` | Login, projetos, importação, deploys, previews, domínios, logs e configurações |
+| **Painel** | `frontend/`, embutido por `web.rs` | Assistente do primeiro acesso, visão geral, projetos, deploys, previews, domínios, logs e configurações |
 | **Serviço local** | `main.rs` (`serve`), `api/`, `auth.rs`, `service.rs`, `agent.rs` | API REST + SSE; systemd no Linux, serviço no Windows |
 | **Motor de deploy** | `deploy.rs`, `source.rs`, `ports.rs`, `drivers/`, `imagegen.rs` | Fila por instância, cancelamento, preview, troca sem downtime, promoção e rollback |
 | **Proxy reverso** | `proxy.rs` | Leva cada domínio à versão no ar (seção 9.1) |
 | **GitHub** | `github.rs`, `api/webhooks.rs` | Conexão por GitHub App, webhooks, status e comentários |
+| **Atualização e remoção** | `updates.rs`, `helper.rs` | Procura versões novas e troca, volta ou remove o RustBerth (seção 7.3) |
 | **Toolchains** | `toolchains.rs` | Node.js, pnpm, Go e Rust em versões fixas (seção 7.2) |
 | **Banco local** | `db.rs`, `repo.rs`, `migrations/` | SQLite com migrações aplicadas pelo próprio binário |
 | **CLI** | `main.rs`, `system.rs` | Comandos abaixo |
@@ -86,6 +87,9 @@ São três causas clássicas, e a arquitetura ataca as três:
 | `rustberth agent` | Windows | Agente desktop: executa os processos `native` na sessão do usuário |
 | `rustberth doctor [--json]` | todos | Mostra o que está instalado e o que falta |
 | `rustberth setup [--yes] [--tunnel-token T]` | todos | Instala o que falta e registra a inicialização com o sistema |
+| `rustberth link` | todos | Mostra o endereço do painel e, no primeiro acesso, o link com o código |
+| `rustberth update [--check]` | todos | Atualiza para a última versão, ou só diz se há uma |
+| `rustberth uninstall [--yes] [--keep LISTA]` | todos | Remove o RustBerth e pergunta o que manter |
 | `rustberth user <nome>` | todos | Cria um usuário do painel ou redefine a senha, com o servidor rodando |
 | `rustberth deploy <slug> [--ref REF]` | todos | Dispara o deploy pela linha de comando e acompanha o log |
 
@@ -286,10 +290,10 @@ Decisão registrada em [D3](DECISOES.md#d3-instalação-como-serviço-do-sistema
 | **`serve`** | Unit `rustberth.service`, usuário `rustberth` | Serviço `RustBerth`, com o usuário que instalou e reinício automático em falha |
 | **`agent`** | Não se aplica | Tarefa agendada no logon. Continua assim: um serviço roda na Session 0, sem desktop |
 | **Dependências** | `apt` + `sudo rustberth setup` | `rustberth setup`, com winget e WSL2 |
-| **Atualização** | Instalar o `.deb` novo por cima: o `postinst` reinicia o serviço | Instalar o `.msi` novo por cima: para o serviço, troca o binário e inicia de novo |
-| **Desinstalação** | `apt remove` mantém configuração e dados; `apt purge` apaga tudo | Remove binário, serviço e tarefa; `C:\ProgramData\RustBerth` fica |
+| **Atualização** | Pelo painel, sozinha ou com `rustberth update` (seção 7.3). Instalar o `.deb` novo por cima também funciona | Pelo painel, sozinha ou com `rustberth update`. Instalar o `.msi` novo por cima também funciona |
+| **Remoção** | Pelo painel ou com `rustberth uninstall`. `apt remove` mantém configuração e dados; `apt purge` apaga tudo | Pelo painel, com `rustberth uninstall` ou pelo atalho **Remover RustBerth**. Desinstalar direto pelo Windows mantém `C:\ProgramData\RustBerth` |
 
-As migrações do SQLite rodam quando o `serve` sobe. Voltar para uma versão anterior do binário não desfaz migração, então copie a pasta de dados antes de atualizar.
+As migrações do SQLite rodam quando o `serve` sobe. Voltar para uma versão anterior do binário não desfaz migração. Por isso a atualização copia o banco antes, e a volta usa essa cópia. Quem instala o pacote à mão deve copiar a pasta de dados.
 
 O `setup` pode ser repetido: confere cada item antes de instalar, segue em frente quando um passo falha e termina com a lista do que ficou pendente e como corrigir. O `doctor` mostra a mesma correção por item.
 
@@ -298,6 +302,32 @@ A validar num Windows: `wsl docker` chamado pelo serviço, sem ninguém logado.
 ### 7.2 Toolchains
 
 Node.js, pnpm, Go e Rust (via rustup) ficam em `<data_dir>/toolchains`, em versões fixadas em `toolchains.rs`, com a soma SHA-256 conferida. Só os builds e processos do RustBerth usam essa pasta, que vem primeiro no `PATH`; o que já está instalado no sistema não muda. O painel mostra a versão instalada e a última publicada, e instala ou atualiza. O Python vem do sistema (`apt` ou winget).
+
+### 7.3 Atualização e remoção
+
+O `serve` roda sem permissão de administrador e não consegue trocar o próprio pacote. No Linux, quem faz isso é o **ajudante**, uma unit que só roda quando há um pedido ([D11](DECISOES.md#d11-ajudante-com-root-só-para-atualizar-e-remover)):
+
+```mermaid
+flowchart LR
+    P[Painel ou hora marcada] --> S["serve<br/>usuário rustberth"]
+    S -->|"request.json"| D["/run/rustberth"]
+    D -->|"rustberth-helper.path"| H["rustberth helper<br/>root"]
+    H -->|"baixa e confere"| G[GitHub Releases]
+    H -->|"copia o banco, instala"| N[Versão nova]
+    N -->|"não respondeu"| V[Volta binário e banco]
+    H -->|"state.json"| S
+```
+
+- **Procura:** a cada 6 horas em `releases/latest` do repositório de `[update]`. Não envia nada sobre o servidor além do pedido em si.
+- **Pedido:** o arquivo só diz `update` ou `uninstall` com o que manter. A versão, o endereço e a soma são consultados de novo pelo ajudante, então quem controlar o `serve` não escolhe o que o root instala.
+- **Conferência:** o pacote precisa bater com o SHA-256 que o GitHub publica para o arquivo, vir por HTTPS e ser de uma versão mais nova que a atual.
+- **Volta (Linux):** se `/api/health` não responder com a versão nova, o binário e o banco anteriores são restaurados e o painel mostra o motivo. A atualização automática não insiste na mesma versão.
+- **Automática:** roda na hora escolhida (padrão 4h, hora do servidor) e espera se houver deploy em andamento.
+- **Cópias do banco:** as 3 últimas ficam em `<data_dir>/backups`, legíveis só pelo serviço.
+- **Remoção pelo painel:** pede a senha e o nome do servidor. Encerra processos e containers, tira os domínios da Cloudflare se os projetos não forem mantidos, desinstala o pacote e apaga o que não foi marcado.
+- **Windows:** o processo é iniciado pelo `serve` ou pelo terminal e usa o `msiexec`. Ainda não há volta automática: o banco é copiado, o painel mostra o erro e a volta é instalar o `.msi` anterior. Por isso o assistente não sugere instalar sozinho. A testar.
+
+O caminho manual, `rustberth update` ou `uninstall`, é o mesmo código rodando com `sudo`.
 
 ---
 
@@ -355,7 +385,7 @@ Permissões do API Token: `Account › Cloudflare Tunnel › Edit` e `Zone › D
 | Ponto | Decisão |
 |-------|---------|
 | Acesso ao painel | Usuário e senha (argon2id) e cookie de sessão `HttpOnly`, `SameSite=Lax` e `Secure` em HTTPS, com 14 dias. Cinco erros em 5 minutos bloqueiam o IP |
-| Primeiro acesso | Criar o administrador exige o `admin_token` do `rustberth.toml`, que só quem tem acesso ao servidor lê |
+| Primeiro acesso | Criar o administrador exige o código de `rustberth link` ou o `admin_token`, que só quem tem acesso ao servidor lê. O código vem do token por HMAC, vai depois do `#` do link (não chega a logs de servidor) e deixa de valer quando o administrador existe |
 | Pedidos de outros sites | Escrita com cookie exige `Origin` igual ao do painel |
 | CLI e automações | `Authorization: Bearer <admin_token>`. O token não é aceito na URL |
 | Portas | Bloco 29100–29199: painel 29100, agente 29101, proxy 29102, 29103–29109 reservadas, projetos 29110–29199 |
@@ -363,6 +393,8 @@ Permissões do API Token: `Account › Cloudflare Tunnel › Edit` e `Zone › D
 | Exposição | O painel escuta em `127.0.0.1:29100`. Se for publicado pelo túnel, use **Cloudflare Access** na frente |
 | Webhook | `/webhooks/github` é público, mas só aceita HMAC SHA-256 válido (comparação em tempo constante) |
 | Env vars | Criptografadas no SQLite (ChaCha20-Poly1305); a chave fica em `master.key`, fora do banco |
+| Atualização | O `serve` só deixa um pedido; o ajudante com root confere origem, versão e soma (seção 7.3) |
+| Credenciais da Cloudflare | Token cifrado no banco quando conectado pelo painel |
 | Credenciais do GitHub | Chave do App e segredo do webhook cifrados no banco. O token de 1 hora nunca vai para o `.git/config` |
 | Agente Windows | Escuta só em `127.0.0.1`, com token compartilhado no `rustberth.toml` |
 | Docker | No Linux, o usuário `rustberth` entra no grupo `docker`, o que equivale a root na máquina. Só importe repositórios confiáveis |
@@ -420,7 +452,14 @@ Rotas públicas: `/api/health`, `/api/auth/*` (menos `password` e `users`), a vo
 | GET | `/api/github/repos` | Repositórios liberados |
 | GET | `/api/frameworks` | Presets de framework |
 | POST | `/api/inspect` | Detecta os frameworks de um repo ou pasta |
-| GET/PUT | `/api/settings` | Endereço público, domínio dos previews e retenção de logs |
+| GET/PUT/DELETE | `/api/cloudflare` | Estado / conectar / desconectar |
+| POST | `/api/cloudflare/discover` | Contas e túneis que o token alcança |
+| GET/PUT | `/api/settings` | Nome, endereço público, previews, logs e atualização. O PUT aceita só os campos que mudam |
+| POST | `/api/onboarding/finish` | Encerra o assistente |
+| GET | `/api/metrics` | CPU, memória e disco do servidor, com a última hora |
+| GET/POST | `/api/update` | Versão atual e disponível / instalar |
+| POST | `/api/update/check` | Procura agora |
+| POST | `/api/system/uninstall` | Remove o RustBerth (senha, nome do servidor e o que manter) |
 | GET | `/api/toolchains` | Versões instaladas e disponíveis |
 | POST | `/api/toolchains/{id}` | Instala ou atualiza |
 | GET | `/api/system/info` | Dados do servidor |

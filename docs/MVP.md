@@ -14,7 +14,7 @@ O MVP está pronto quando uma pessoa instala o RustBerth numa máquina limpa e p
 
 | Capacidade | O que faz | Issue |
 |------------|-----------|-------|
-| **Instalar** | `.deb`, `.msi`, `setup` que pode ser repetido, `doctor` com a correção de cada item, ferramentas em versões fixas, systemd e serviço do Windows | [#2](https://github.com/juca-soft/rustberth/issues/2) |
+| **Instalar** | `.deb`, `.msi`, assistente do primeiro acesso no navegador, `setup` que pode ser repetido, `doctor` com a correção de cada item, ferramentas em versões fixas, systemd e serviço do Windows | [#2](https://github.com/juca-soft/rustberth/issues/2) |
 | **Conectar GitHub** | GitHub App criado pelo painel, com credenciais cifradas, revogação e reconexão | [#3](https://github.com/juca-soft/rustberth/issues/3) |
 | **Importar repositório** | Lista com busca e indicação dos já importados, detecção de framework, tela de configuração | [#3](https://github.com/juca-soft/rustberth/issues/3) |
 | **Deploy automático** | Push e pull request com assinatura verificada, preview com URL própria, status e comentário no GitHub, build substituído cancelado, entrega repetida ignorada | [#4](https://github.com/juca-soft/rustberth/issues/4) |
@@ -42,7 +42,8 @@ O código está pronto e testado no Linux, com um motor de containers e um GitHu
 - um repositório de cada linguagem com Docker de verdade;
 - conexão, push e pull request num repositório real do GitHub;
 - domínio e preview pelo Cloudflare Tunnel;
-- geração do `.deb` e do `.msi` por CI, que ainda não tem workflow.
+- os workflows de CI e de release, que geram e publicam o `.deb` e o `.msi`;
+- uma atualização de verdade entre duas versões publicadas, com volta forçada, e a remoção pelo painel, no Linux e no Windows.
 
 ## O que fica fora do MVP
 
