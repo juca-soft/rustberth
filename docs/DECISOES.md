@@ -43,7 +43,7 @@ Regras para reaproveitar código:
 O `rustberth serve` roda como unit do **systemd** no Linux e como **serviço do Windows** no Windows, subindo com a máquina. O `rustberth agent` continua como tarefa agendada no logon.
 
 - **Por quê:** o serviço tem reinício automático, estado visível nas ferramentas do sistema e não depende de sessão aberta. O agente não pode ser serviço, porque a Session 0 não tem desktop.
-- **Situação:** o Linux já funciona assim. No Windows, o `serve` ainda é uma tarefa agendada; a troca está na [#2](https://github.com/juca-soft/rustberth/issues/2).
+- **Situação:** implementado nos dois. O `setup` do Windows pede a senha do usuário, que o gerenciador de serviços guarda, e troca a tarefa agendada antiga pelo serviço. Falta testar num Windows.
 - **Risco:** as distros do WSL são por usuário, então o serviço precisa rodar com o usuário dedicado, não com `LocalSystem`. Se o Docker no WSL não funcionar a partir de um serviço, a tarefa agendada continua como alternativa.
 - **Atualização e desinstalação:** pelo próprio pacote (`.deb` ou `.msi`), sem apagar projetos nem dados, salvo pedido explícito (`apt purge`). Detalhes na [arquitetura](ARQUITETURA.md#71-modelo-de-instalação).
 
@@ -67,10 +67,57 @@ O caminho principal do MVP é Docker: o repositório vira uma imagem, com Docker
 - **`static`**, para sites sem servidor: não precisa de container.
 - **`native`**, para bots, RPA e Office no Windows, que precisam do desktop.
 
-No Linux é o Docker Engine; no Windows, o Docker Engine dentro do WSL2, sem Docker Desktop. A [#2](https://github.com/juca-soft/rustberth/issues/2) avalia as alternativas por edição do Windows.
+No Linux é o Docker Engine. No Windows, em todas as edições, é o Docker Engine dentro do WSL2:
+
+| Opção no Windows | Por que não |
+|------------------|-------------|
+| Docker Desktop | Exige licença paga em empresas maiores, não é suportado no Windows Server e depende de sessão aberta |
+| Containers do Windows Server | Não rodam as imagens Linux que os projetos usam |
+
+O `docker` é só o cliente. Quem roda os containers é o engine, e é ele que o `doctor` confere.
 
 ## D6. Um servidor por instalação
 
 **Data:** 2026-12-30
 
 Cada instalação cuida só da própria máquina, com SQLite e arquivos locais. Multi-servidor, clusters, billing e marketplace ficam [fora do MVP](MVP.md#o-que-fica-fora-do-mvp).
+
+## D7. GitHub App criado pelo painel, no lugar de OAuth
+
+**Data:** 2026-12-30
+
+Conectar o GitHub cria um App exclusivo da instalação, pelo fluxo de manifesto.
+
+- **Por quê:** o OAuth puro dá acesso a todos os repositórios da pessoa, com token que não expira, e exige criar cada webhook à parte. Com o App, a pessoa escolhe os repositórios, os tokens duram 1 hora e o webhook já vem configurado.
+- **Por que um App por instalação:** um App único do RustBerth exigiria um servidor central para guardar a chave dele.
+- **Permissões:** ler código e metadados, escrever status de commit e comentar em pull requests. Nada além.
+- **Consequência:** o App nasce com o endereço público daquele momento. Mudou o endereço, desconecte e conecte de novo.
+- O `token` no `rustberth.toml` continua valendo como alternativa.
+
+## D8. Regra de porta
+
+**Data:** 2026-12-30
+
+- **Porta fixa:** cada projeto e cada preview recebe a menor livre de `port_range` (29110 a 29199), fora do banco e sem uso no sistema. Ela não muda e só escuta em `127.0.0.1`.
+- **Porta da versão:** cada versão nova de um container sobe em outra porta livre da mesma faixa. A porta fixa e os domínios passam a apontar para ela depois do healthcheck.
+- **Dentro do container:** a porta é a configurada no projeto e chega ao app em `PORT`. Como cada container tem a própria rede, não há conflito entre projetos.
+- **Processo e Compose:** usam direto a porta fixa. A versão antiga sai antes de a nova entrar, porque um bot não pode rodar em dobro.
+- **Conflito:** a porta fica reservada desde a escolha até ir para o banco, então dois deploys ao mesmo tempo não recebem a mesma. Sem vaga na faixa, o deploy falha com a explicação.
+
+## D9. Preview por branch
+
+**Data:** 2026-12-30
+
+O preview é da branch, não do pull request: o mesmo endereço vale antes, durante e depois de abrir o PR, e um PR não gera build repetido do mesmo commit.
+
+- **Endereço:** `<projeto>-<branch>.<domínio dos previews>`. Fica um nível abaixo do domínio porque o certificado gratuito da Cloudflare só cobre isso.
+- **Encerramento:** ao fechar o PR, apagar a branch ou pelo painel.
+- **Fork:** pull request de fork nunca gera build, porque rodaria código de terceiros com as variáveis do projeto.
+- **Processos (`native`):** os previews vêm desligados, porque o preview rodaria junto com a produção.
+- **Promover:** faz um build novo do mesmo commit, já que as variáveis de produção são outras.
+
+## D10. Compose só quando escolhido
+
+**Data:** 2026-12-30
+
+Um Compose no repositório costuma ser para desenvolvimento, então ele é oferecido na criação do projeto e só vale se for escolhido. O RustBerth publica apenas a porta do serviço web, em `127.0.0.1`, e ignora as portas que os outros serviços pedem. A troca de versão do Compose tem alguns segundos fora do ar.

@@ -12,16 +12,16 @@ Ele é instalado direto no Windows Server, no Windows ou no Linux. Usa Docker co
 
 O MVP está pronto quando uma pessoa instala o RustBerth numa máquina limpa e publica um repositório do GitHub sem usar terminal depois da instalação.
 
-| Capacidade | Já existe | Falta | Issue |
-|------------|-----------|-------|-------|
-| **Instalar** | `.deb`, `.msi`, `setup` e `doctor`; Git, Node.js, Python, Docker e cloudflared | pnpm, Rust e Go; serviço do Windows; versões fixadas; teste em Windows limpo; gerar os pacotes por CI | [#2](https://github.com/juca-soft/rustberth/issues/2) |
-| **Conectar GitHub** | Token (PAT) no `rustberth.toml` | Conexão pelo painel, com token cifrado, revogação e reconexão | [#3](https://github.com/juca-soft/rustberth/issues/3) |
-| **Importar repositório** | Lista de repos, detecção de framework, tela de configuração | Indicar os já importados e tratar organização sem acesso | [#3](https://github.com/juca-soft/rustberth/issues/3) |
-| **Deploy automático** | Webhook de push com HMAC, fila por projeto, rollback | Preview por PR, status e comentário no GitHub, cancelar build substituído, ignorar entrega repetida | [#4](https://github.com/juca-soft/rustberth/issues/4) |
-| **Build com Docker** | Repositório com Dockerfile próprio | Imagem gerada para Node.js com pnpm, Python, Rust e Go; limites de CPU e memória; troca sem downtime | [#5](https://github.com/juca-soft/rustberth/issues/5) |
-| **Domínio** | Hostname por projeto no Cloudflare Tunnel, com HTTPS na Cloudflare | Proxy reverso no `serve` e gestão de domínios no painel | [#6](https://github.com/juca-soft/rustberth/issues/6) |
-| **Logs** | Build e runtime ao vivo | Busca e retenção configurável | [#5](https://github.com/juca-soft/rustberth/issues/5) |
-| **Painel** | Projetos, deploys, variáveis, logs, temas claro e escuro | Login com usuário administrador, previews e promoção para produção | [#6](https://github.com/juca-soft/rustberth/issues/6) |
+| Capacidade | O que faz | Issue |
+|------------|-----------|-------|
+| **Instalar** | `.deb`, `.msi`, `setup` que pode ser repetido, `doctor` com a correção de cada item, ferramentas em versões fixas, systemd e serviço do Windows | [#2](https://github.com/juca-soft/rustberth/issues/2) |
+| **Conectar GitHub** | GitHub App criado pelo painel, com credenciais cifradas, revogação e reconexão | [#3](https://github.com/juca-soft/rustberth/issues/3) |
+| **Importar repositório** | Lista com busca e indicação dos já importados, detecção de framework, tela de configuração | [#3](https://github.com/juca-soft/rustberth/issues/3) |
+| **Deploy automático** | Push e pull request com assinatura verificada, preview com URL própria, status e comentário no GitHub, build substituído cancelado, entrega repetida ignorada | [#4](https://github.com/juca-soft/rustberth/issues/4) |
+| **Build com Docker** | Imagem gerada para Node.js com pnpm, Python, Rust e Go, Dockerfile ou Compose próprios, limites de CPU e memória, troca sem downtime | [#5](https://github.com/juca-soft/rustberth/issues/5) |
+| **Domínio** | Proxy reverso no `serve` e domínios pelo painel, com HTTPS na Cloudflare | [#6](https://github.com/juca-soft/rustberth/issues/6) |
+| **Logs** | Build e runtime ao vivo, busca e retenção configurável | [#5](https://github.com/juca-soft/rustberth/issues/5) |
+| **Painel** | Login, projetos, previews, promoção, rollback, variáveis por ambiente e temas claro e escuro | [#6](https://github.com/juca-soft/rustberth/issues/6) |
 
 ## Issues do MVP
 
@@ -33,12 +33,16 @@ A lista está fechada. Item novo só entra se for necessário para uma das capac
 - [ ] [#5](https://github.com/juca-soft/rustberth/issues/5) — imagens Docker por linguagem com a regra de porta dos projetos
 - [ ] [#6](https://github.com/juca-soft/rustberth/issues/6) — painel de projetos e deploys
 
-### Ordem sugerida
+### O que falta validar
 
-1. **#2 e #3**, em paralelo: não dependem uma da outra.
-2. **#5**, começando pelo proxy reverso. A troca sem downtime e a URL de preview dependem dele, então ele vem antes dos domínios da #6.
-3. **#4**, que usa a conexão da #3 e as portas e o proxy da #5.
-4. **#6**, que junta tudo no painel. O login pode ser adiantado.
+O código está pronto e testado no Linux, com um motor de containers e um GitHub simulados. Antes de dar o MVP por encerrado, falta conferir:
+
+- instalação em Windows, Windows Server e Linux limpos, e a volta sozinha depois de reiniciar a máquina;
+- `wsl docker` chamado pelo serviço do Windows, sem ninguém logado;
+- um repositório de cada linguagem com Docker de verdade;
+- conexão, push e pull request num repositório real do GitHub;
+- domínio e preview pelo Cloudflare Tunnel;
+- geração do `.deb` e do `.msi` por CI, que ainda não tem workflow.
 
 ## O que fica fora do MVP
 
