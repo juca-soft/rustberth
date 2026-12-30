@@ -9,6 +9,7 @@ Este repositório usa o padrão [Conventional Commits](https://www.conventionalc
 3. Atualize a documentação afetada em `docs/` e registre a entrega em [docs/CHANGELOG.md](docs/CHANGELOG.md).
 4. Rode as verificações abaixo.
 5. Abra o PR com título no formato do commit e as seções **Resumo**, **O que muda** e **Validação**, terminando com `Closes #<número>`.
+6. O merge é sempre **Squash and merge**, com o título do PR como mensagem: a `main` fica com um commit por entrega.
 
 O escopo do MVP está em [docs/MVP.md](docs/MVP.md) e as decisões do projeto em [docs/DECISOES.md](docs/DECISOES.md).
 
@@ -57,8 +58,9 @@ Use o escopo conforme a parte afetada, seguindo a estrutura do repositório:
 - `github`: conexão e importação de repositórios
 - `proxy`: proxy reverso, domínios e Cloudflare
 - `db`: SQLite e migrações (`backend/migrations/`)
-- `cli`: comandos do binário
-- `instalador`: `setup`, `doctor`, atualização, remoção, `packaging/` e `scripts/`
+- `cli`: comandos do binário (`backend/src/manage/`)
+- `app`: aplicativo e setup de janela (`desktop/`)
+- `instalador`: itens do setup (`backend/src/installer/`), `setup`, `doctor`, atualização, remoção, `packaging/` e `scripts/`
 - `painel`: interface em React (`frontend/`)
 
 Se a mudança for geral, omita o escopo: `docs: atualizar README`.
@@ -95,7 +97,7 @@ Closes #1
 
 Os servidores instalados encontram a versão nova pela última release do GitHub, então publicar é o mesmo que oferecer a atualização a todos.
 
-1. Suba a versão em `backend/Cargo.toml` e em `frontend/package.json` (com `npm version X.Y.Z --no-git-tag-version`), rode `cargo check` para atualizar o `Cargo.lock` e troque a versão no README.
+1. Suba a versão em `backend/Cargo.toml`, em `desktop/Cargo.toml` e em `frontend/package.json` (com `npm version X.Y.Z --no-git-tag-version`), rode `cargo check` para atualizar o `Cargo.lock` e troque a versão no README. Se for o caso, atualize as dependências fixadas em `backend/src/installer/pins.rs` e `backend/src/toolchains.rs`, com a soma nova.
 2. Escreva a seção `## [X.Y.Z] - AAAA-MM-DD` no [changelog](docs/CHANGELOG.md), para quem usa. Ela vira as notas mostradas no painel.
 3. Depois do merge na `main`, crie a tag:
 

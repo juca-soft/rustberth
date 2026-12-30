@@ -25,24 +25,37 @@ O MVP está pronto quando uma pessoa instala o RustBerth numa máquina limpa e p
 
 ## Issues do MVP
 
-A lista está fechada. Item novo só entra se for necessário para uma das capacidades acima; o resto vai para depois do MVP.
+As issues foram encerradas com o código pronto; a validação em uso continua na lista [abaixo](#o-que-falta-validar). A lista está fechada. Item novo só entra se for necessário para uma das capacidades acima; o resto vai para depois do MVP.
 
-- [ ] [#2](https://github.com/juca-soft/rustberth/issues/2) — instalar Docker e toolchains no Windows e no Linux
-- [ ] [#3](https://github.com/juca-soft/rustberth/issues/3) — conectar o GitHub e importar repositórios
-- [ ] [#4](https://github.com/juca-soft/rustberth/issues/4) — deploy automático por commit e preview por pull request
-- [ ] [#5](https://github.com/juca-soft/rustberth/issues/5) — imagens Docker por linguagem com a regra de porta dos projetos
-- [ ] [#6](https://github.com/juca-soft/rustberth/issues/6) — painel de projetos e deploys
+- [x] [#2](https://github.com/juca-soft/rustberth/issues/2) — instalar Docker e toolchains no Windows e no Linux
+- [x] [#3](https://github.com/juca-soft/rustberth/issues/3) — conectar o GitHub e importar repositórios
+- [x] [#4](https://github.com/juca-soft/rustberth/issues/4) — deploy automático por commit e preview por pull request
+- [x] [#5](https://github.com/juca-soft/rustberth/issues/5) — imagens Docker por linguagem com a regra de porta dos projetos
+- [x] [#6](https://github.com/juca-soft/rustberth/issues/6) — painel de projetos e deploys
+
+### Conferência com o código
+
+Feita na 0.4.0, procurando no código onde cada item das issues está. "Pronto" quer dizer que existe e tem teste no Linux, não que foi validado em uso.
+
+| Issue | No código | O que falta |
+|-------|-----------|-------------|
+| #2 instalar | Pronto. A 0.4.0 fixa também Git, Python, WSL, Ubuntu e cloudflared no Windows | Instalar em máquina limpa de cada sistema e reiniciar |
+| #3 GitHub | Pronto, com GitHub App no lugar de OAuth ([D7](DECISOES.md#d7-github-app-criado-pelo-painel-no-lugar-de-oauth)) | Conectar uma conta e uma organização reais |
+| #4 deploy automático | Pronto | Push, pull request e entrega repetida num repositório real |
+| #5 build | Pronto. A regra de porta está em [D8](DECISOES.md#d8-regra-de-porta) | Um repositório de cada linguagem com Docker de verdade |
+| #1 e #6 | Fechadas | Nada |
 
 ### O que falta validar
 
-O código está pronto e testado no Linux, com um motor de containers e um GitHub simulados. Antes de dar o MVP por encerrado, falta conferir:
+O código está pronto e testado no Linux, com um motor de containers e um GitHub simulados. Ainda falta conferir em uso real:
 
 - instalação em Windows, Windows Server e Linux limpos, e a volta sozinha depois de reiniciar a máquina;
 - `wsl docker` chamado pelo serviço do Windows, sem ninguém logado;
 - um repositório de cada linguagem com Docker de verdade;
 - conexão, push e pull request num repositório real do GitHub;
 - domínio e preview pelo Cloudflare Tunnel;
-- os workflows de CI e de release, que geram e publicam o `.deb` e o `.msi`;
+- o setup de janela e o aplicativo no Windows 10, no 11 e no Server, com e sem winget;
+- o workflow de release da 0.4.0, que passa a gerar também o setup de janela (a 0.3.1 já saiu por ele);
 - uma atualização de verdade entre duas versões publicadas, com volta forçada, e a remoção pelo painel, no Linux e no Windows.
 
 ## O que fica fora do MVP

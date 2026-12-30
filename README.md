@@ -9,7 +9,7 @@
 Conecte o GitHub, faça push e o projeto sobe com domínio, HTTPS e preview por branch.
 
 [![CI](https://github.com/juca-soft/rustberth/actions/workflows/ci.yml/badge.svg)](https://github.com/juca-soft/rustberth/actions/workflows/ci.yml)
-![Versão](https://img.shields.io/badge/vers%C3%A3o-0.3.1-2b62cc)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-0.4.0-2b62cc)
 [![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-2b62cc)](LICENSE)
 ![Rust](https://img.shields.io/badge/Rust-axum%20%2B%20SQLite-b7410e?logo=rust&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white)
@@ -27,6 +27,7 @@ Conecte o GitHub, faça push e o projeto sobe com domínio, HTTPS e preview por 
 - [Telas](#telas)
 - [Instalação](#instalação)
 - [Primeiro acesso](#primeiro-acesso)
+- [Aplicativo e linha de comando](#aplicativo-e-linha-de-comando)
 - [Atualização](#atualização)
 - [Remoção](#remoção)
 - [Frameworks detectados](#frameworks-detectados)
@@ -46,7 +47,9 @@ Conecte o GitHub, faça push e o projeto sobe com domínio, HTTPS e preview por 
 - **Domínios com HTTPS:** cria a rota e o DNS no Cloudflare Tunnel, sem abrir portas no roteador.
 - **Processos nativos:** bots, RPA com navegador visível e automação de Office no Windows, dentro da sessão do usuário.
 - **Logs e uso:** build e execução ao vivo, com busca, e CPU e memória por projeto e do servidor.
-- **Atualiza sozinho:** encontra a versão nova, confere e instala. No Linux, volta para a anterior se ela não responder.
+- **Aplicativo e CLI:** estado, projetos, logs, configuração e backup numa janela própria ou no terminal, mesmo com o painel fora do ar.
+- **Backup:** cópia diária de configuração e banco, com restauração em um comando.
+- **Atualiza sozinho:** encontra a versão nova, confere e instala. Se ela não responder, volta para a anterior.
 - **Fácil de remover:** pergunta o que você quer manter e apaga o resto.
 
 ## Telas
@@ -80,13 +83,19 @@ sudo rustberth setup
 
 O primeiro comando baixa o `.deb`, confere a soma SHA-256 e instala o serviço. O `setup` pergunta antes de instalar Docker, Node.js e o que mais faltar, e pode ser repetido.
 
+Com área de trabalho, o mesmo setup abre em janela: procure **RustBerth** no menu de aplicativos, em **Dependências**.
+
 ### Windows
 
 Windows 10, 11 ou Server 2022 em diante.
 
 1. Entre com o usuário que vai rodar os projetos. Para RPA, use um usuário dedicado com logon automático.
-2. Baixe e execute o `rustberth-<versão>-x64.msi`.
-3. No final, o **Configurar RustBerth** instala Git, Python, cloudflared, WSL2 e Docker Engine, e registra o serviço. Na primeira vez ele pede para reiniciar; depois, abra-o de novo pelo Menu Iniciar.
+2. Baixe e execute o `rustberth-setup-<versão>-x64.exe`.
+3. Confira a lista do que falta e clique em **Instalar**. Git, Python, cloudflared, WSL2 e Docker Engine vêm dos sites oficiais, com a soma SHA-256 conferida, sem winget nem Microsoft Store.
+
+Se um item falhar, os outros continuam, e a janela mostra o motivo e o botão para tentar só ele. Quando o WSL2 pedir para reiniciar, reinicie e abra **Verificar e reparar o RustBerth** no Menu Iniciar: ele segue de onde parou.
+
+Para instalar sem janela, use `rustberth-<versão>-x64.msi` e depois `rustberth setup --yes` num terminal de administrador.
 
 ## Primeiro acesso
 
@@ -106,6 +115,47 @@ O assistente cria o administrador e segue por nome do servidor, ambiente, GitHub
 
 Esqueceu a senha? Rode `sudo rustberth user <nome>`.
 
+## Aplicativo e linha de comando
+
+O aplicativo e a CLI são instalados e atualizados junto com o RustBerth e usam o mesmo motor: o que muda em um aparece no outro e no painel.
+
+**Aplicativo:** abra **RustBerth** no menu do sistema. Ele fica na bandeja com o estado do servidor (tudo no ar, atenção ou parado) e avisa quando um deploy termina, há versão nova ou o serviço para. Reinicia o serviço, mostra os logs, altera a configuração, verifica as dependências, faz backup e abre o painel já conectado.
+
+**CLI:** no Linux, use `sudo`; no Windows, um terminal de administrador.
+
+| Comando | Para quê |
+|---------|----------|
+| `rustberth status` | O que está no ar e o que pede atenção |
+| `rustberth doctor` | Dependências, portas, permissões e disco, com o conserto de cada item |
+| `rustberth config list` \| `get` \| `set` | Ler e alterar a configuração |
+| `rustberth service start` \| `stop` \| `restart` | Controlar o serviço |
+| `rustberth projects` | Projetos, endereços e últimos deploys |
+| `rustberth deploy <projeto>` | Publicar e acompanhar o log. `promote` leva um preview para a produção e `rollback` volta a versão |
+| `rustberth logs <projeto>` | Logs de execução; `--build`, `--follow`, `--since 1h`, `--grep texto`. `--server` mostra os do RustBerth |
+| `rustberth backup` | Criar, listar e restaurar cópias |
+| `rustberth completions <shell>` | Complemento de comandos para bash, zsh e PowerShell |
+
+Todos aceitam `--json`, e `rustberth <comando> --help` traz exemplos. O código de saída é 0 se deu certo, 1 em erro, 2 em comando inválido e 3 quando algo essencial está parado:
+
+```bash
+sudo rustberth status --json || echo "RustBerth precisa de atenção"
+```
+
+### Backup
+
+O RustBerth guarda uma cópia por dia da configuração, da chave mestra e do banco, e mantém as 7 últimas. Os projetos entram com `--projects`.
+
+```bash
+sudo rustberth backup create --projects
+```
+
+```bash
+sudo rustberth backup restore <arquivo>
+```
+
+> [!WARNING]
+> O arquivo de backup contém a chave que abre os segredos do servidor. Guarde-o como guardaria uma senha.
+
 ## Atualização
 
 O RustBerth consulta as versões publicadas aqui a cada 6 horas e avisa no painel. Em **Configurações › Atualizações** você lê o que muda, atualiza na hora ou liga a instalação automática e escolhe o horário.
@@ -117,8 +167,6 @@ A cada atualização ele:
 3. instala e espera o painel responder;
 4. se não responder, volta para a versão anterior e para o banco copiado.
 
-No Windows ainda não há o passo 4: o painel mostra o erro e a volta é instalar o `.msi` anterior.
-
 Projetos em container continuam rodando. Processos nativos, sites estáticos e domínios param por alguns segundos.
 
 Pelo terminal:
@@ -129,7 +177,7 @@ sudo rustberth update
 
 ## Remoção
 
-Em **Configurações › Servidor › Remover o RustBerth**, ou pelo terminal:
+Pelo aplicativo (**Remover o RustBerth** no menu do sistema), no painel em **Configurações › Servidor › Remover o RustBerth**, ou pelo terminal:
 
 ```bash
 sudo rustberth uninstall
@@ -238,11 +286,12 @@ Cada branch ganha `<projeto>-<branch>.<domínio>`. O certificado gratuito da Clo
 |-------|-------------|
 | **Servidor** | Rust, axum, tokio, SQLite (sqlx), rust-embed |
 | **Painel** | React 19, TypeScript, Vite 7, Tailwind CSS 4, Motion, Radix UI, React Router 7 |
+| **Aplicativo** | Rust, iced com desenho por software, sem navegador embutido |
 | **Execução** | Docker ou Podman (WSL2 no Windows), processos supervisionados e sites estáticos |
 | **Publicação** | GitHub App, Cloudflare Tunnel, proxy reverso próprio |
-| **Pacotes** | `.deb` com systemd, `.msi` (WiX) com serviço do Windows |
+| **Pacotes** | `.deb` com systemd, setup em `.exe` e `.msi` (WiX) com serviço do Windows |
 
-O painel vai embutido no binário: o servidor é um arquivo só.
+O painel vai embutido no binário: o servidor é um arquivo só. O aplicativo é outro, e conversa com ele.
 
 ## Desenvolvimento
 
@@ -255,7 +304,13 @@ cargo run -- serve                    # http://127.0.0.1:29100
 cargo run -- link                     # link do primeiro acesso
 ```
 
-Para o painel com hot reload, rode `npm run dev` em `frontend/`. Para os testes, `cargo test`.
+Para o painel com hot reload, rode `npm run dev` em `frontend/`. Para os testes, `cargo test --workspace`.
+
+Para abrir o aplicativo contra o servidor de desenvolvimento:
+
+```bash
+cargo build --workspace && RUSTBERTH_ENGINE=target/debug/rustberth RUSTBERTH_CONFIG=$PWD/rustberth.toml target/debug/rustberth-app
+```
 
 <details>
 <summary><strong>Estrutura do repositório</strong></summary>
@@ -276,10 +331,13 @@ rustberth/
 │     ├─ updates.rs         # procura e agenda versões novas
 │     ├─ helper.rs          # atualização, volta e remoção, com permissão de root
 │     ├─ toolchains.rs      # Node.js, pnpm, Go e Rust em versões fixas
-│     ├─ system.rs          # doctor e setup
+│     ├─ installer/         # itens do setup: verificar, instalar e conferir
+│     ├─ manage/            # comandos da CLI e a ponte do aplicativo
+│     ├─ system.rs          # doctor e setup no terminal
 │     └─ agent.rs           # agente desktop (Windows)
+├─ desktop/                 # aplicativo e setup de janela
 ├─ frontend/                # painel em React
-├─ packaging/               # .deb e .msi
+├─ packaging/               # .deb, .msi e integração com o desktop Linux
 ├─ scripts/                 # instalador e units do systemd
 ├─ docs/                    # arquitetura, decisões, MVP e changelog
 └─ .github/workflows/       # CI e publicação de versões
@@ -291,12 +349,13 @@ rustberth/
 
 Uma tag `vX.Y.Z` publica a versão pelo [workflow de release](.github/workflows/release.yml); o passo a passo está em [Como contribuir](CONTRIBUTING.md#publicar-uma-versão). Para gerar na sua máquina, compile o painel antes e rode:
 
-- **`.deb`**, no Linux: `cargo install cargo-deb && cargo deb -p rustberth`
-- **`.msi`**, no Windows: `cargo build --release` e `wix build` com o [`packaging/wix/main.wxs`](packaging/wix/main.wxs), que explica as variáveis no início
+- **`.deb`**, no Linux: `cargo install cargo-deb && cargo build --release -p rustberth-desktop && cargo deb -p rustberth`
+- **`.msi`**, no Windows: `cargo build --release --workspace` e `wix build` com o [`packaging/wix/main.wxs`](packaging/wix/main.wxs), que explica as variáveis no início
+- **Setup de janela**, no Windows: com o `.msi` pronto, defina `RUSTBERTH_MSI` com o caminho dele e rode `cargo build --release -p rustberth-desktop`
 
 ## Estado atual
 
-O projeto está na versão 0.3.1 e ainda não foi validado em produção.
+O projeto está na versão 0.4.0 e ainda não foi validado em produção.
 
 | Parte | Situação |
 |-------|----------|
@@ -304,9 +363,11 @@ O projeto está na versão 0.3.1 e ainda não foi validado em produção.
 | Deploy, previews, proxy e domínios | Testado no Linux com GitHub, Cloudflare e motor de containers simulados |
 | Processos nativos | Testado no Linux; falta no Windows |
 | Atualização, volta automática e remoção | Testado no Linux com `apt` e `systemd` simulados; falta uma release real |
+| CLI, backup e ponte do aplicativo | Testado no Linux com o servidor de verdade e `systemd` simulado |
+| Aplicativo e setup de janela | Telas desenhadas nos testes e aplicativo aberto no Linux; falta uso real e falta abrir no Windows |
 | Pacote `.deb` | Instalado e removido em máquina limpa (Ubuntu 22.04, amd64 e arm64) a cada release |
 | Windows: `.msi` | Montado, instalado e removido no CI |
-| Windows: serviço, agente e atualização | Os testes unitários passam no CI; falta testar em uso |
+| Windows: setup de janela, dependências, serviço, agente e atualização | Os testes unitários passam no CI; falta testar em uso |
 
 A lista do que falta validar está em [docs/MVP.md](docs/MVP.md#o-que-falta-validar).
 
