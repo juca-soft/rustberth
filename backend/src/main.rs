@@ -9,13 +9,16 @@ mod db;
 mod deploy;
 mod drivers;
 mod frameworks;
+mod imagegen;
 mod inspect;
 mod error;
 mod github;
 mod logs;
 mod models;
 mod ports;
+mod proxy;
 mod repo;
+mod settings;
 mod source;
 mod state;
 mod system;
@@ -74,18 +77,20 @@ enum Cmd {
     },
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "rustberth=info,tower_http=warn".into()))
-        .init();
-
+fn main() -> Result<()> {
     let cli = Cli::parse();
     let explicit = cli.config.is_some();
     let config_path = config::resolve_path(cli.config);
-    match cli.cmd {
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "rustberth=info,tower_http=warn".into()))
+        .init();
+    tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run(cli.cmd, config_path, explicit))
+}
+
+async fn run(cmd: Cmd, config_path: PathBuf, explicit: bool) -> Result<()> {
+    match cmd {
         Cmd::Init { data_dir } => init(&config_path, &data_dir),
-        Cmd::Serve => serve(config::Config::load(&config_path)?).await,
+        Cmd::Serve => serve(config::Config::load(&config_path)?, shutdown_signal()).await,
         Cmd::Agent => agent::run(config::Config::load(&config_path)?).await,
         Cmd::Deploy { project, git_ref } => deploy_cli(config::Config::load(&config_path)?, &project, git_ref).await,
         Cmd::Doctor { json } => {
@@ -125,25 +130,40 @@ fn init(config_path: &std::path::Path, data_dir: &std::path::Path) -> Result<()>
     Ok(())
 }
 
-async fn serve(cfg: config::Config) -> Result<()> {
+async fn serve(cfg: config::Config, stop: impl std::future::Future<Output = ()> + Send + 'static) -> Result<()> {
     let cfg = Arc::new(cfg);
     let db = db::connect(&cfg.db_path()).await.context("abrindo banco")?;
     let secrets = crypto::SecretBox::load_or_create(&cfg.master_key_path())?;
     let logs = logs::LogHub::default();
     let drivers = Arc::new(drivers::Drivers::new(cfg.clone()));
-    let deployer = deploy::Deployer::new(cfg.clone(), db.clone(), secrets.clone(), logs.clone(), drivers.clone());
     let http = reqwest::Client::builder().user_agent("rustberth").build()?;
     let cloudflare = cfg.cloudflare.clone().map(|c| cloudflare::Cloudflare::new(c, http.clone()));
+    let github = Arc::new(github::GitHub::new(http.clone(), db.clone(), secrets.clone(), cfg.github.clone()));
+    let ports = ports::PortPool::default();
+    let proxy = proxy::Proxy::new(db.clone());
+    let deployer = deploy::Deployer::new(deploy::Deps {
+        cfg: cfg.clone(),
+        db: db.clone(),
+        secrets: secrets.clone(),
+        logs: logs.clone(),
+        drivers: drivers.clone(),
+        ports: ports.clone(),
+        proxy: proxy.clone(),
+        github: github.clone(),
+        cloudflare: cloudflare.clone(),
+    });
 
     let state = state::AppState {
         cfg: cfg.clone(),
-        db,
+        db: db.clone(),
         secrets,
         logs,
-        drivers,
+        drivers: drivers.clone(),
         deployer: deployer.clone(),
+        ports,
+        proxy: proxy.clone(),
+        github,
         cloudflare,
-        http,
     };
 
     let app = api::router(state)
@@ -162,14 +182,71 @@ async fn serve(cfg: config::Config) -> Result<()> {
     };
     tracing::info!("RustBerth em http://{}", cfg.listen);
 
+    // Proxy dos domínios. Sem ele o painel e as portas locais continuam funcionando.
+    match tokio::net::TcpListener::bind(&cfg.proxy_listen).await {
+        Ok(l) => {
+            tracing::info!("domínios em http://{}", cfg.proxy_listen);
+            tokio::spawn(proxy.serve(l));
+        }
+        Err(e) => tracing::error!("os domínios não vão abrir: não consegui escutar em {} ({e}). Troque `proxy_listen` no rustberth.toml", cfg.proxy_listen),
+    }
+
     // Sobe de novo o que estava rodando antes do restart.
     tokio::spawn(async move { deployer.reconcile().await });
 
-    axum::serve(listener, app).with_graceful_shutdown(shutdown_signal()).await?;
+    // Rotação e retenção dos logs.
+    let projects_dir = cfg.data_dir.join("projects");
+    let cfg2 = cfg.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(600));
+        loop {
+            tick.tick().await;
+            let days = settings::load(&db, &cfg2).await.map_or(settings::DEFAULT_RETENTION_DAYS, |s| s.log_retention_days);
+            let dir = projects_dir.clone();
+            let _ = tokio::task::spawn_blocking(move || logs::maintain(&dir, days)).await;
+        }
+    });
+
+    let app = app.into_make_service_with_connect_info::<std::net::SocketAddr>();
+    let (tx, mut stopping) = tokio::sync::watch::channel(false);
+    let mut stopping2 = stopping.clone();
+    tokio::spawn(async move {
+        stop.await;
+        let _ = tx.send(true);
+    });
+    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
+        let _ = stopping2.wait_for(|s| *s).await;
+    });
+    tokio::select! {
+        r = server => r?,
+        // uma aba com logs ao vivo seguraria o encerramento para sempre
+        _ = async {
+            let _ = stopping.wait_for(|s| *s).await;
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        } => {}
+    }
+    drivers.native.shutdown().await;
     Ok(())
 }
 
 async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let term = async {
+            match signal(SignalKind::terminate()) {
+                Ok(mut s) => {
+                    s.recv().await;
+                }
+                Err(_) => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = term => {}
+        }
+    }
+    #[cfg(not(unix))]
     let _ = tokio::signal::ctrl_c().await;
     tracing::info!("encerrando");
 }

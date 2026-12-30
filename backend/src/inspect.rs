@@ -3,7 +3,6 @@
 
 use crate::frameworks::{self, Detection, RepoView, IGNORED_DIRS};
 use anyhow::{bail, Context, Result};
-use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde::Serialize;
 use std::{
     collections::BTreeSet,
@@ -17,6 +16,9 @@ pub struct DirInfo {
     /// Caminho relativo à raiz ("" = raiz).
     pub path: String,
     pub detection: Option<Detection>,
+    /// Compose nesta pasta, se houver.
+    pub compose: Option<&'static str>,
+    pub dockerfile: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -27,6 +29,8 @@ pub struct InspectResult {
     pub suggested_root: String,
     pub suggested_name: String,
     pub dirs: Vec<DirInfo>,
+    /// O Docker (ou Podman) responde neste servidor.
+    pub container_engine: bool,
 }
 
 const MAX_DEPTH: usize = 3;
@@ -34,16 +38,22 @@ const MAX_FILE: u64 = 512 * 1024;
 
 fn build(files: BTreeSet<String>, read: &dyn Fn(&str) -> Option<String>, name: String) -> InspectResult {
     let view = RepoView { files: &files, read };
+    let has = |dir: &str, f: &str| files.contains(&if dir.is_empty() { f.to_string() } else { format!("{dir}/{f}") });
     let dirs: Vec<DirInfo> = frameworks::directory_tree(&view, MAX_DEPTH)
         .into_iter()
-        .map(|(path, detection)| DirInfo { path, detection })
+        .map(|(path, detection)| DirInfo {
+            compose: crate::drivers::container::COMPOSE_FILES.iter().copied().find(|f| has(&path, f)),
+            dockerfile: has(&path, "Dockerfile"),
+            path,
+            detection,
+        })
         .collect();
     let suggested_root = if dirs.first().map(|d| d.detection.is_some()).unwrap_or(false) {
         String::new()
     } else {
         dirs.iter().find(|d| d.detection.is_some()).map(|d| d.path.clone()).unwrap_or_default()
     };
-    InspectResult { branch: None, commit: None, suggested_root, suggested_name: name, dirs }
+    InspectResult { branch: None, commit: None, suggested_root, suggested_name: name, dirs, container_engine: false }
 }
 
 fn name_from(s: &str) -> String {
@@ -91,8 +101,7 @@ pub fn local(path: &Path) -> Result<InspectResult> {
 fn git(token: Option<&str>, cwd: &Path) -> Command {
     let mut c = Command::new("git");
     if let Some(t) = token {
-        let basic = B64.encode(format!("x-access-token:{t}"));
-        c.args(["-c", &format!("http.extraHeader=Authorization: Basic {basic}")]);
+        c.envs(crate::source::auth_env(t));
     }
     c.env("GIT_TERMINAL_PROMPT", "0").current_dir(cwd);
     #[cfg(windows)]
@@ -108,7 +117,7 @@ fn output(mut c: Command) -> Result<String> {
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         let hint = if err.contains("Authentication failed") || err.contains("could not read Username") || err.contains("not found") {
-            " (repositório privado? configure [github] token no rustberth.toml)"
+            " (repositório privado? conecte o GitHub em Configurações e libere o acesso a ele)"
         } else {
             ""
         };

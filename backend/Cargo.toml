@@ -20,8 +20,11 @@ clap = { version = "4", features = ["derive", "env"] }
 futures = "0.3"
 hex = "0.4"
 hmac = "0.12"
+hyper = "1"
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 mime_guess = "2"
 rand = "0.8"
+ring = "0.17"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 rust-embed = "8"
 serde = { version = "1", features = ["derive"] }

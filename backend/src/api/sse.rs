@@ -1,15 +1,17 @@
 //! Streams SSE de logs.
 
-use crate::{error::ApiResult, logs::runtime_log_path, repo, state::AppState};
+use crate::{error::ApiResult, logs::{self, runtime_log_path}, repo, state::AppState};
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     response::{
         sse::{Event, KeepAlive, Sse},
         IntoResponse,
     },
+    Json,
 };
 use futures::{stream, Stream, StreamExt};
-use std::{convert::Infallible, time::Duration};
+use serde::Deserialize;
+use std::{convert::Infallible, path::PathBuf, time::Duration};
 use tokio::io::{AsyncBufReadExt, AsyncSeekExt, BufReader};
 use tokio_stream::wrappers::BroadcastStream;
 
@@ -48,10 +50,52 @@ pub async fn deploy_logs(State(st): State<AppState>, Path(id): Path<String>) -> 
     Ok(Sse::new(events).keep_alive(KeepAlive::default()).into_response())
 }
 
-/// Logs de execução: tail -f do runtime.log.
-pub async fn runtime_logs(State(st): State<AppState>, Path(id): Path<String>) -> ApiResult<SseStream> {
+#[derive(Deserialize)]
+pub struct LogQuery {
+    /// Id do preview; vazio = produção.
+    #[serde(default)]
+    pub preview: Option<String>,
+    /// Id do deploy: busca no log de build dele em vez do de execução.
+    #[serde(default)]
+    pub deployment: Option<String>,
+    #[serde(default)]
+    pub q: String,
+}
+
+async fn runtime_path(st: &AppState, project: &crate::models::Project, preview: Option<&str>) -> ApiResult<PathBuf> {
+    let slug = match preview.filter(|p| !p.is_empty()) {
+        Some(id) => Some(repo::get_preview(&st.db, id).await?).filter(|p| p.project_id == project.id).map(|p| p.slug),
+        None => None,
+    };
+    Ok(runtime_log_path(&st.cfg.project_dir(&project.slug), slug.as_deref()))
+}
+
+/// Busca nos logs guardados, inclusive os já rotacionados. Mais recentes primeiro.
+pub async fn search(State(st): State<AppState>, Path(id): Path<String>, Query(q): Query<LogQuery>) -> ApiResult<Json<Vec<logs::Match>>> {
     let project = repo::get_project(&st.db, &id).await?;
-    let path = runtime_log_path(&st.cfg.project_dir(&project.slug));
+    if q.q.trim().is_empty() {
+        return Ok(Json(vec![]));
+    }
+    let files = match &q.deployment {
+        Some(d) => {
+            let dep = repo::get_deployment(&st.db, d).await?;
+            vec![st.cfg.project_dir(&project.slug).join("logs").join(format!("{}.log", dep.id))]
+        }
+        None => {
+            let live = runtime_path(&st, &project, q.preview.as_deref()).await?;
+            let mut files = vec![live.clone()];
+            files.extend((1..=3).map(|i| live.with_extension(format!("log.{i}"))));
+            files
+        }
+    };
+    let query = q.q.trim().to_string();
+    Ok(Json(tokio::task::spawn_blocking(move || logs::search(&files, &query, 500)).await.unwrap_or_default()))
+}
+
+/// Logs de execução: tail -f do runtime.log.
+pub async fn runtime_logs(State(st): State<AppState>, Path(id): Path<String>, Query(q): Query<LogQuery>) -> ApiResult<SseStream> {
+    let project = repo::get_project(&st.db, &id).await?;
+    let path = runtime_path(&st, &project, q.preview.as_deref()).await?;
 
     let s = async_stream_tail(path, 200);
     let events = s.map(|l| Ok::<_, Infallible>(Event::default().data(l)));

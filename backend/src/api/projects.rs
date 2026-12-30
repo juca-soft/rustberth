@@ -1,8 +1,8 @@
 use crate::{
     error::{ApiError, ApiResult},
-    logs::LogSink,
+    drivers::Usage,
     models::*,
-    ports, repo,
+    repo,
     state::AppState,
 };
 use axum::{
@@ -12,6 +12,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
 pub async fn list(State(st): State<AppState>) -> ApiResult<Json<Vec<ProjectSummary>>> {
     Ok(Json(repo::list_project_summaries(&st.db).await?))
@@ -30,10 +31,16 @@ pub async fn create(
         input.repo_url = Some(super::catalog::normalize_url(u));
     }
     input.validate().map_err(ApiError::BadRequest)?;
-    let port = ports::allocate(&st.db, st.cfg.port_range).await?;
-    let project = repo::insert_project(&st.db, &input, port).await?;
-    sync_hostname(&st, None, &project).await;
-    Ok((StatusCode::CREATED, Json(project)))
+    let host = match input.hostname.as_deref().filter(|h| !h.trim().is_empty()) {
+        Some(h) => Some(super::domains::check_free(&st, h).await?),
+        None => None,
+    };
+    let port = st.ports.reserve(&st.db, st.cfg.port_range).await?;
+    let project = repo::insert_project(&st.db, &input, port.port).await?;
+    if let Some(h) = host {
+        super::domains::attach(&st, &project, &h).await?;
+    }
+    Ok((StatusCode::CREATED, Json(repo::get_project(&st.db, &project.id).await?)))
 }
 
 pub async fn update(
@@ -41,48 +48,32 @@ pub async fn update(
     Path(id): Path<String>,
     Json(input): Json<ProjectInput>,
 ) -> ApiResult<Json<Project>> {
+    let mut input = input;
+    if let Some(u) = &input.repo_url {
+        input.repo_url = Some(super::catalog::normalize_url(u));
+    }
     input.validate().map_err(ApiError::BadRequest)?;
     let before = repo::get_project(&st.db, &id).await?;
     if before.driver != input.driver {
-        // troca de driver: derruba o que estiver rodando com o driver antigo
-        let _ = st.drivers.get(before.driver).stop(&before).await;
+        st.deployer.driver_changed(&before).await?;
     }
-    let after = repo::update_project(&st.db, &before.id, &input).await?;
-    sync_hostname(&st, before.hostname.as_deref(), &after).await;
-    Ok(Json(after))
+    Ok(Json(repo::update_project(&st.db, &before.id, &input).await?))
 }
 
 pub async fn remove(State(st): State<AppState>, Path(id): Path<String>) -> ApiResult<StatusCode> {
     let p = repo::get_project(&st.db, &id).await?;
-    st.drivers.get(p.driver).stop(&p).await?;
-    if let (Some(cf), Some(host)) = (&st.cloudflare, &p.hostname) {
-        if let Err(e) = cf.unpublish(host).await {
-            tracing::warn!(error = %format!("{e:#}"), "falha ao remover rota da Cloudflare");
-        }
+    let domains = repo::list_domains(&st.db, &p.id).await?;
+    st.deployer.stop(&p.id).await?;
+    for d in &domains {
+        super::domains::detach(&st, d).await?;
     }
-    repo::delete_project(&st.db, &p.id).await?;
-    let _ = tokio::fs::remove_dir_all(st.cfg.project_dir(&p.slug)).await;
+    st.deployer.remove_project(&p).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Publica/despublica o hostname na Cloudflare quando ele muda.
-/// Falha aqui não impede salvar o projeto (fica registrado no log do servidor).
-async fn sync_hostname(st: &AppState, old: Option<&str>, project: &Project) {
-    let Some(cf) = &st.cloudflare else { return };
-    let new = project.hostname.as_deref();
-    if old == new {
-        return;
-    }
-    if let Some(old) = old {
-        if let Err(e) = cf.unpublish(old).await {
-            tracing::warn!(host = old, error = %format!("{e:#}"), "unpublish falhou");
-        }
-    }
-    if let (Some(host), Some(port)) = (new, project.port()) {
-        if let Err(e) = cf.publish(host, port).await {
-            tracing::warn!(host, error = %format!("{e:#}"), "publish falhou");
-        }
-    }
+/// CPU e memória por instância (`slug` ou `slug--preview`).
+pub async fn usage(State(st): State<AppState>) -> Json<HashMap<String, Usage>> {
+    Json(st.drivers.usage().await.into_iter().collect())
 }
 
 // ---------- env ----------
@@ -104,6 +95,9 @@ pub async fn put_env(
             && !v.key.starts_with(|c: char| c.is_ascii_digit());
         if !valid {
             return Err(ApiError::BadRequest(format!("chave inválida: {}", v.key)));
+        }
+        if vars.iter().filter(|o| o.key == v.key && o.target == v.target).count() > 1 {
+            return Err(ApiError::BadRequest(format!("a variável {} aparece duas vezes no mesmo ambiente", v.key)));
         }
     }
     repo::replace_env(&st.db, &st.secrets, &p.id, &vars).await?;
@@ -131,41 +125,29 @@ pub async fn deploy(
         SourceType::Local => DeployTrigger::Local,
         _ => DeployTrigger::Manual,
     });
-    let dep = st.deployer.enqueue(&p, trigger, body.git_ref.as_deref()).await?;
+    let dep = st.deployer.enqueue(&p, None, trigger, body.git_ref.as_deref(), None).await?;
     Ok((StatusCode::ACCEPTED, Json(dep)))
 }
 
 pub async fn start(State(st): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let p = repo::get_project(&st.db, &id).await?;
-    let active = p
-        .active_deployment_id
-        .clone()
-        .ok_or_else(|| ApiError::BadRequest("projeto ainda não tem deploy".into()))?;
-    let log = control_log(&st, &p).await?;
-    st.deployer.activate(&p, &active, &log).await?;
-    repo::set_desired_state(&st.db, &p.id, DesiredState::Running).await?;
+    st.deployer.start(&p.id).await?;
     Ok(Json(json!({ "ok": true })))
 }
 
 pub async fn stop(State(st): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let p = repo::get_project(&st.db, &id).await?;
-    st.drivers.get(p.driver).stop(&p).await?;
-    repo::set_desired_state(&st.db, &p.id, DesiredState::Stopped).await?;
+    st.deployer.stop(&p.id).await?;
     Ok(Json(json!({ "ok": true })))
 }
 
 pub async fn restart(State(st): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let p = repo::get_project(&st.db, &id).await?;
-    st.drivers.get(p.driver).stop(&p).await?;
-    start(State(st), Path(p.id)).await
+    st.deployer.restart(&p.id).await?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 pub async fn status(State(st): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<RuntimeStatus>> {
     let p = repo::get_project(&st.db, &id).await?;
-    Ok(Json(st.drivers.get(p.driver).status(&p).await?))
-}
-
-async fn control_log(st: &AppState, p: &Project) -> ApiResult<LogSink> {
-    let path = st.cfg.project_dir(&p.slug).join("logs").join("control.log");
-    Ok(LogSink::open(&st.logs, &format!("control-{}", p.id), &path).await?)
+    Ok(Json(st.drivers.get(p.driver).status(&p, &p.slug).await?))
 }

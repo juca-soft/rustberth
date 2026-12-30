@@ -8,10 +8,10 @@
 pub mod platform;
 pub mod process;
 
-use super::{BerthDriver, BuildOutput, DeployCtx};
+use super::{BerthDriver, BuildOutput, DeployCtx, Usage};
 use crate::{
     config::Config,
-    logs::{run_logged, runtime_log_path, shell, LogSink},
+    logs::{run_logged, shell, LogSink},
     models::{DriverKind, Project, RuntimeStatus},
 };
 use anyhow::{Context, Result};
@@ -30,6 +30,15 @@ impl NativeDriver {
             local: Arc::new(LocalProcessHost::default()),
             agent: AgentProcessHost::new(&cfg.agent),
         }
+    }
+
+    /// O servidor vai sair: encerra os processos locais. O próximo início sobe todos de novo.
+    pub async fn shutdown(&self) {
+        let stops = self.local.groups().into_iter().map(|(key, _)| {
+            let host = self.local.clone();
+            async move { host.stop(&key).await }
+        });
+        futures::future::join_all(stops).await;
     }
 
     fn host(&self, project: &Project) -> &dyn ProcessHost {
@@ -117,11 +126,11 @@ impl BerthDriver for NativeDriver {
     async fn start(&self, ctx: &DeployCtx, log: &LogSink) -> Result<()> {
         let wd = ctx.work_dir();
         let spec = ProcessSpec {
-            key: ctx.project.slug.clone(),
+            key: ctx.key.clone(),
             cmdline: with_port(&ctx.project.start_cmd.clone().context("start_cmd vazio")?, ctx.port()),
             cwd: wd.clone(),
             env: with_venv(&wd, &ctx.runtime_env),
-            log_path: runtime_log_path(&ctx.project_dir),
+            log_path: ctx.runtime_log.clone(),
         };
         let host = self.host(&ctx.project);
         // Bots/RPA não podem rodar em dobro: para o antigo antes.
@@ -135,11 +144,16 @@ impl BerthDriver for NativeDriver {
         Ok(())
     }
 
-    async fn stop(&self, project: &Project) -> Result<()> {
-        self.host(project).stop(&project.slug).await
+    async fn stop(&self, project: &Project, key: &str) -> Result<()> {
+        self.host(project).stop(key).await
     }
 
-    async fn status(&self, project: &Project) -> Result<RuntimeStatus> {
-        self.host(project).status(&project.slug).await
+    async fn status(&self, project: &Project, key: &str) -> Result<RuntimeStatus> {
+        self.host(project).status(key).await
+    }
+
+    async fn usage(&self) -> Vec<(String, Usage)> {
+        let groups = self.local.groups();
+        tokio::task::spawn_blocking(move || process::usage_of(&groups)).await.unwrap_or_default()
     }
 }

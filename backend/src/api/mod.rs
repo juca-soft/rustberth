@@ -1,8 +1,10 @@
 mod catalog;
 mod deployments;
+mod domains;
 mod github;
 mod projects;
 mod sse;
+mod system;
 mod webhooks;
 
 use crate::{error::ApiError, state::AppState};
@@ -10,7 +12,7 @@ use axum::{
     extract::{Request, State},
     middleware::{self, Next},
     response::Response,
-    routing::{get, post},
+    routing::{delete, get, post},
     Json, Router,
 };
 use serde_json::json;
@@ -30,6 +32,13 @@ pub fn router(state: AppState) -> Router {
         .route("/projects/{id}/status", get(projects::status))
         .route("/projects/{id}/deployments", get(deployments::list))
         .route("/projects/{id}/runtime-logs", get(sse::runtime_logs))
+        .route("/projects/{id}/logs/search", get(sse::search))
+        .route("/projects/{id}/previews", get(deployments::previews).post(deployments::create_preview))
+        .route("/previews/{id}", delete(deployments::close_preview))
+        .route("/projects/{id}/domains", get(domains::list).post(domains::add))
+        .route("/projects/{id}/domains/{host}", delete(domains::remove))
+        .route("/projects/{id}/domains/{host}/retry", post(domains::retry))
+        .route("/usage", get(projects::usage))
         .route("/deployments", get(catalog::all_deployments))
         .route("/deployments/{id}", get(deployments::get_one))
         .route("/frameworks", get(catalog::list_frameworks))
@@ -37,26 +46,27 @@ pub fn router(state: AppState) -> Router {
         .route("/system/info", get(catalog::system_info))
         .route("/deployments/{id}/logs", get(sse::deploy_logs))
         .route("/deployments/{id}/rollback", post(deployments::rollback))
+        .route("/deployments/{id}/redeploy", post(deployments::redeploy))
+        .route("/deployments/{id}/promote", post(deployments::promote))
+        .route("/deployments/{id}/cancel", post(deployments::cancel))
+        .route("/github", get(github::status).delete(github::disconnect))
+        .route("/github/connect", post(github::connect))
         .route("/github/repos", get(github::repos))
-        .route("/system/doctor", get(system_doctor))
+        .route("/system/doctor", get(system::doctor))
+        .route("/settings", get(system::get_settings).put(system::put_settings))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_admin));
 
     let api = Router::new()
         .route("/health", get(|| async { Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") })) }))
-        .merge(protected);
+        .route("/github/callback", get(github::callback))
+        .route("/github/installed", get(github::installed))
+        .merge(protected)
+        .fallback(|| async { ApiError::NotFound });
 
     Router::new()
         .nest("/api", api)
         .route("/webhooks/github", post(webhooks::github))
         .with_state(state)
-}
-
-async fn system_doctor(State(st): State<AppState>) -> Json<Vec<crate::system::Check>> {
-    let cfg = st.cfg.clone();
-    let checks = tokio::task::spawn_blocking(move || crate::system::doctor(Some(&cfg)))
-        .await
-        .unwrap_or_default();
-    Json(checks)
 }
 
 /// Token de admin via `Authorization: Bearer` ou `?token=` (EventSource não envia headers).

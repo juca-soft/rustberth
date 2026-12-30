@@ -11,11 +11,13 @@ const API: &str = "https://api.cloudflare.com/client/v4";
 pub struct Cloudflare {
     cfg: CloudflareConfig,
     http: reqwest::Client,
+    /// O ingress é lido, alterado e gravado inteiro: uma mudança por vez.
+    ingress: std::sync::Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Cloudflare {
     pub fn new(cfg: CloudflareConfig, http: reqwest::Client) -> Self {
-        Self { cfg, http }
+        Self { cfg, http, ingress: Default::default() }
     }
 
     async fn call(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value> {
@@ -66,6 +68,7 @@ impl Cloudflare {
 
     /// Aponta `hostname` para `127.0.0.1:<port>` (ingress + CNAME).
     pub async fn publish(&self, hostname: &str, port: u16) -> Result<()> {
+        let _one = self.ingress.lock().await;
         let (config, mut ingress) = self.get_ingress().await?;
         let service = format!("http://127.0.0.1:{port}");
         ingress.retain(|r| r.get("hostname").and_then(|h| h.as_str()) != Some(hostname));
@@ -93,6 +96,7 @@ impl Cloudflare {
 
     /// Remove a regra de ingress e o CNAME (só se o CNAME apontar para este túnel).
     pub async fn unpublish(&self, hostname: &str) -> Result<()> {
+        let _one = self.ingress.lock().await;
         let (config, mut ingress) = self.get_ingress().await?;
         ingress.retain(|r| r.get("hostname").and_then(|h| h.as_str()) != Some(hostname));
         self.put_ingress(config, ingress).await?;

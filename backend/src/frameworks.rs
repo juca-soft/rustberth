@@ -21,6 +21,8 @@ pub struct Preset {
     pub container_port: Option<i64>,
     /// Observação mostrada no painel (requisito do framework).
     pub note: Option<&'static str>,
+    /// Serviço web que o RustBerth sabe empacotar sozinho: com Docker, o painel sugere container.
+    pub container_ready: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -34,7 +36,7 @@ const fn p(
     output: &'static str,
     start: Option<&'static str>,
 ) -> Preset {
-    Preset { id, name, language, driver, install, build, output, start, container_port: None, note: None }
+    Preset { id, name, language, driver, install, build, output, start, container_port: None, note: None, container_ready: false }
 }
 
 use DriverKind::{Container, Native, Static};
@@ -73,6 +75,8 @@ pub fn presets() -> Vec<Preset> {
         p("other", "Outro", "Qualquer", Native, None, None, "", None),
     ];
     for preset in list.iter_mut() {
+        // "python" é script, bot ou RPA: continua como processo
+        preset.container_ready = crate::imagegen::supported(preset.id) && preset.id != "python";
         preset.note = match preset.id {
             "sveltekit" => Some("Precisa do @sveltejs/adapter-node"),
             "remix" | "nextjs" => Some("O app lê a porta da variável PORT"),

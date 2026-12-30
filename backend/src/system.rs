@@ -464,3 +464,10 @@ mod windows {
         Ok(())
     }
 }
+
+/// Versão do servidor Docker/Podman, se ele responder.
+pub fn engine_version(command: &[String]) -> Option<String> {
+    let mut args: Vec<&str> = command[1..].iter().map(String::as_str).collect();
+    args.extend(["version", "--format", "{{.Server.Version}}"]);
+    probe(&command[0], &args)
+}

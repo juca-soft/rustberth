@@ -126,6 +126,42 @@ fn append(path: &std::path::Path, msg: &str) {
     }
 }
 
+impl LocalProcessHost {
+    /// (instância, pid do líder do grupo)
+    pub fn groups(&self) -> Vec<(String, u32)> {
+        let procs = self.procs.lock().unwrap();
+        procs.iter().filter_map(|(k, s)| Some((k.clone(), s.shared.lock().unwrap().pid?))).collect()
+    }
+}
+
+/// Memória residente somada do grupo de processos (Linux; no Windows não há medição).
+#[cfg(target_os = "linux")]
+pub fn usage_of(groups: &[(String, u32)]) -> Vec<(String, crate::drivers::Usage)> {
+    let mut rss: HashMap<u32, u64> = HashMap::new();
+    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(0) as u64;
+    for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let Ok(stat) = std::fs::read_to_string(e.path().join("stat")) else { continue };
+        // depois do nome entre parênteses: estado, ppid, pgrp ... rss é o 22º
+        let Some((_, rest)) = stat.rsplit_once(") ") else { continue };
+        let f: Vec<&str> = rest.split_whitespace().collect();
+        if let (Some(Ok(pgrp)), Some(Ok(pages))) = (f.get(2).map(|v| v.parse::<u32>()), f.get(21).map(|v| v.parse::<u64>())) {
+            *rss.entry(pgrp).or_default() += pages * page;
+        }
+    }
+    groups
+        .iter()
+        .filter_map(|(k, pid)| {
+            let bytes = *rss.get(pid)?;
+            Some((k.clone(), crate::drivers::Usage { cpu_percent: None, memory_mb: bytes as f64 / 1048576.0 }))
+        })
+        .collect()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn usage_of(_groups: &[(String, u32)]) -> Vec<(String, crate::drivers::Usage)> {
+    vec![]
+}
+
 #[async_trait]
 impl ProcessHost for LocalProcessHost {
     async fn spawn(&self, spec: ProcessSpec) -> Result<()> {
