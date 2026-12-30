@@ -2,13 +2,27 @@
 
 Deploy estilo Vercel para os teus servidores **Linux e Windows Server**: conecte o GitHub (ou aponte uma pasta local), faça push e o projeto sobe sozinho, exposto pelo Cloudflare Tunnel.
 
+## Visão
+
+Projeto open source, em Rust, para ter a experiência de Vercel, Netlify, Cloudflare e AWS Amplify na tua própria infraestrutura. Ele é instalado direto no Windows Server, no Windows ou no Linux, usa Docker como runtime das aplicações e instala as toolchains sozinho.
+
+O que já funciona está em [Estado atual](#estado-atual). O que falta para o MVP está em [Roadmap](#roadmap).
+
+## Tipos de projeto
+
 | Tipo | Para quê | Onde roda |
 |------|----------|-----------|
 | **Estático** | Sites React/Vite | O próprio RustBerth serve o `dist/` |
 | **Container** | APIs (Hono, Node, Python) | Docker/Podman (no Windows: Docker Engine no WSL2) |
 | **Nativo** | Bots, RPA com Brave/Playwright, Office | Direto no sistema; no Windows, pelo **agente desktop** na sessão do usuário |
 
-A arquitetura completa (decisões, Windows, segurança e roadmap) está em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md).
+| Documento | Conteúdo |
+|-----------|----------|
+| [Arquitetura](docs/ARQUITETURA.md) | Componentes, fluxo do push até a produção, Windows, segurança e API |
+| [MVP](docs/MVP.md) | O que entra, o que fica fora e as issues |
+| [Decisões](docs/DECISOES.md) | Licença, referência ao forkrail, instalação e proxy |
+| [Changelog](docs/CHANGELOG.md) | O que mudou |
+| [Como contribuir](CONTRIBUTING.md) | Commits, branches e PRs |
 
 ## Frameworks detectados
 
@@ -59,7 +73,7 @@ rustberth/
 ├─ scripts/
 │  ├─ linux/rustberth.service
 │  └─ windows/install.ps1, desconectar-rdp.ps1
-└─ docs/ARQUITETURA.md
+└─ docs/                    # arquitetura, MVP, decisões e changelog
 ```
 
 ## Rodando em desenvolvimento
@@ -130,7 +144,7 @@ rustberth deploy robo-cartorio
 ### Linux (Ubuntu 22.04+ / Debian 12+)
 
 ```bash
-sudo apt install ./rustberth_0.1.0_amd64.deb   # o apt baixa git, python3-venv e Docker
+sudo apt install ./rustberth_0.2.0_amd64.deb   # o apt baixa git, python3-venv e Docker
 sudo rustberth setup                           # Node 22, Docker, cloudflared e o túnel (pergunta antes)
 sudo grep admin_token /etc/rustberth/rustberth.toml
 ```
@@ -142,7 +156,7 @@ sudo grep admin_token /etc/rustberth/rustberth.toml
 ### Windows Server 2022+ / Windows 10-11
 
 1. Faça login com o usuário que vai rodar os sistemas (para RPA, o usuário dedicado com logon automático).
-2. Execute o `rustberth-0.1.0-x64.msi`. No final, ele abre o **Configurar RustBerth** (`rustberth setup`), que:
+2. Execute o `rustberth-0.2.0-x64.msi`. No final, ele abre o **Configurar RustBerth** (`rustberth setup`), que:
    - instala o winget se faltar, e com ele Git, Node LTS, Python 3.12 e cloudflared;
    - instala WSL2 + Ubuntu + Docker Engine. Na primeira vez pede reinício; depois, rode **Configurar RustBerth** de novo pelo Menu Iniciar;
    - liga o túnel da Cloudflare, se você colar o token;
@@ -151,7 +165,12 @@ sudo grep admin_token /etc/rustberth/rustberth.toml
 
 ### Gerar os instaladores
 
-Crie uma tag (`git tag v0.1.0 && git push --tags`). O workflow `release.yml` gera o `.deb` e o `.msi` e publica numa GitHub Release. Para gerar o .deb localmente: `cargo install cargo-deb && cargo deb -p rustberth`.
+Compile o painel antes (`cd frontend && npm ci && npm run build`), porque ele vai embutido no binário.
+
+- **`.deb`**, no Linux: `cargo install cargo-deb && cargo deb -p rustberth`.
+- **`.msi`**, no Windows: `cargo build --release` e depois `wix build` com o [`packaging/wix/main.wxs`](packaging/wix/main.wxs), que explica as variáveis no início do arquivo.
+
+Ainda não há workflow de CI no repositório para gerar e publicar os pacotes.
 
 ## Estado atual
 
@@ -159,7 +178,7 @@ Crie uma tag (`git tag v0.1.0 && git push --tags`). O workflow `release.yml` ger
 |-------|--------|
 | Schema, API, CLI, auth por token | ✅ |
 | Driver static (zero downtime) | ✅ testado |
-| Driver native (supervisão, crashloop, árvore de processos) | ✅ testado no Linux · Windows compila no CI |
+| Driver native (supervisão, crashloop, árvore de processos) | ✅ testado no Linux · Windows a testar |
 | Agente desktop (Windows) | ✅ implementado · testar no servidor |
 | Driver container (docker/podman/WSL) | ✅ implementado · testar com Docker |
 | Fonte GitHub/git (worktree) e local (cópia) | ✅ (local testado) |
@@ -168,5 +187,23 @@ Crie uma tag (`git tag v0.1.0 && git push --tags`). O workflow `release.yml` ger
 | Painel React com rotas, detecção de frameworks e temas | ✅ testado (fluxo completo pela interface) |
 | `rustberth doctor` / `setup` | ✅ Linux testado · Windows (winget/WSL) a testar |
 | Pacote .deb | ✅ gerado e instalado/purgado em teste |
-| Instalador .msi | ✅ escrito · gerado pelo CI no Windows, a testar |
-| Login com senha, GitHub App, blue/green de containers | 🔜 fases 2 e 3 |
+| Instalador .msi | ✅ escrito · a gerar e testar no Windows |
+| Conexão do GitHub pelo painel, preview por PR, imagem sem Dockerfile, proxy reverso, login com senha | 🔜 [MVP](docs/MVP.md) |
+
+## Roadmap
+
+O MVP está fechado nestas issues. Os detalhes, a ordem e o que fica fora estão em [docs/MVP.md](docs/MVP.md).
+
+| Issue | Entrega |
+|-------|---------|
+| [#2](https://github.com/juca-soft/rustberth/issues/2) | Instalador completo e serviço do Windows |
+| [#3](https://github.com/juca-soft/rustberth/issues/3) | Conectar o GitHub e importar repositórios pelo painel |
+| [#4](https://github.com/juca-soft/rustberth/issues/4) | Deploy por commit e preview por pull request |
+| [#5](https://github.com/juca-soft/rustberth/issues/5) | Imagens Docker por linguagem e troca sem downtime |
+| [#6](https://github.com/juca-soft/rustberth/issues/6) | Painel completo, com login, previews e domínios |
+
+Depois do MVP: HTTPS próprio sem Cloudflare e um painel central para vários servidores.
+
+## Licença
+
+[MIT](LICENSE). O [forkrail](https://github.com/forkrail/forkrail) (Apache-2.0) é referência de produto; não há código dele aqui. As regras para reaproveitamento estão em [Decisões](docs/DECISOES.md#d2-forkrail-como-referência-de-produto).
