@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --locked
+      - run: cargo test --locked --workspace
 
   # o instalador do Windows só dá para montar no Windows
   msi:
@@ -47,7 +47,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal; rustup default stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --locked -p rustberth
+      - run: cargo build --locked --workspace
       - run: dotnet tool install --global wix --version 5.0.2
       - run: >
           wix build packaging/wix/main.wxs -arch x64
@@ -65,5 +65,11 @@ jobs:
           msi "/i"
           & $exe --version
           if ($LASTEXITCODE -ne 0) { throw "o executável instalado não roda" }
+          if (-not (Test-Path "$env:ProgramFiles\RustBerth\rustberth-app.exe")) { throw "faltou o aplicativo" }
           msi "/x"
           if (Test-Path $exe) { throw "a remoção deixou o executável" }
+      - name: Montar o setup com o .msi dentro
+        run: |
+          $env:RUSTBERTH_MSI = "${{ github.workspace }}\rustberth.msi"
+          cargo build --locked -p rustberth-desktop
+          if ($LASTEXITCODE -ne 0) { throw "o setup não compilou" }

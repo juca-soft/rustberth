@@ -9,3 +9,5 @@
 *.webp binary
 *.deb binary
 *.msi binary
+*.ttf binary
+*.ico binary

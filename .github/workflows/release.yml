@@ -22,9 +22,10 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME#v}"
           cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' backend/Cargo.toml | head -1)
+          app=$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/Cargo.toml | head -1)
           painel=$(node -p 'require("./frontend/package.json").version')
-          if [ "$tag" != "$cargo" ] || [ "$tag" != "$painel" ]; then
-            echo "::error::a tag é $tag, o Cargo.toml diz $cargo e o package.json diz $painel"
+          if [ "$tag" != "$cargo" ] || [ "$tag" != "$app" ] || [ "$tag" != "$painel" ]; then
+            echo "::error::a tag é $tag, o backend/Cargo.toml diz $cargo, o desktop/Cargo.toml diz $app e o package.json diz $painel"
             exit 1
           fi
           echo "version=$tag" >> "$GITHUB_OUTPUT"
@@ -65,7 +66,8 @@ jobs:
           path: frontend/dist
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --locked --release
+      - run: cargo test --locked --release --workspace
+      - run: cargo build --locked --release -p rustberth-desktop
       - run: cargo install cargo-deb --locked
       - run: cargo deb -p rustberth --locked --output "rustberth_${VERSION}_${{ matrix.arch }}.deb"
       - name: Instalar, conferir e remover
@@ -75,6 +77,15 @@ jobs:
           for _ in $(seq 30); do curl -fs http://127.0.0.1:29100/api/health && break; sleep 1; done
           curl -fs http://127.0.0.1:29100/api/health | grep -F "\"$VERSION\""
           systemctl is-active rustberth-helper.path
+          test -x /usr/bin/rustberth-app && test -s /usr/share/bash-completion/completions/rustberth
+          sudo rustberth status --json
+          sudo rustberth backup
+          sudo rustberth config set keep_releases 4 --yes --restart
+          test "$(sudo rustberth config get keep_releases)" = 4
+          sudo rustberth service stop --yes
+          code=0; sudo rustberth status --json || code=$?
+          test "$code" = 3
+          sudo rustberth service start
           sudo rustberth uninstall --yes --keep nada
           test ! -e /etc/rustberth && test ! -e /var/lib/rustberth && test ! -e /usr/bin/rustberth
       - uses: actions/upload-artifact@v4
@@ -95,8 +106,8 @@ jobs:
           path: frontend/dist
       - run: rustup toolchain install stable --profile minimal; rustup default stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --locked --release
-      - run: cargo build --locked --release -p rustberth
+      - run: cargo test --locked --release --workspace
+      - run: cargo build --locked --release --workspace
       - run: dotnet tool install --global wix --version 5.0.2
       - run: >
           wix build packaging/wix/main.wxs -arch x64
@@ -114,12 +125,23 @@ jobs:
           msi "/i"
           & $exe --version
           if ($LASTEXITCODE -ne 0) { throw "o executável instalado não roda" }
+          if (-not (Test-Path "$env:ProgramFiles\RustBerth\rustberth-app.exe")) { throw "faltou o aplicativo" }
           msi "/x"
           if (Test-Path $exe) { throw "a remoção deixou o executável" }
+      # o setup de janela é o aplicativo com o .msi dentro
+      - name: Montar o setup
+        run: |
+          $env:RUSTBERTH_MSI = "${{ github.workspace }}\rustberth-$env:VERSION-x64.msi"
+          cargo build --locked --release -p rustberth-desktop
+          if ($LASTEXITCODE -ne 0) { throw "o setup não compilou" }
+          Copy-Item target\release\rustberth-app.exe "rustberth-setup-$env:VERSION-x64.exe"
+          if ((Get-Item "rustberth-setup-$env:VERSION-x64.exe").Length -lt (Get-Item $env:RUSTBERTH_MSI).Length) { throw "o setup saiu sem o .msi" }
       - uses: actions/upload-artifact@v4
         with:
           name: msi
-          path: rustberth-*.msi
+          path: |
+            rustberth-*.msi
+            rustberth-setup-*.exe
 
   publicar:
     needs: [versao, deb, msi]

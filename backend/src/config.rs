@@ -150,6 +150,12 @@ impl Config {
     }
 }
 
+/// `127.0.0.1:29100`, `[::1]:29100` e `localhost:29100` só atendem a própria máquina.
+pub fn is_loopback(listen: &str) -> bool {
+    let host = listen.rsplit_once(':').map_or(listen, |(h, _)| h).trim_matches(['[', ']']);
+    host == "localhost" || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
 /// Caminho padrão do rustberth.toml instalado pelo .deb / .msi.
 pub fn system_config_path() -> PathBuf {
     if cfg!(windows) {

@@ -4,6 +4,33 @@ Registro contínuo de entregas, decisões técnicas e ajustes. As seções com n
 
 ---
 
+## [0.4.0] - 2026-12-30
+
+Setup em janela própria, aplicativo para a área de trabalho e linha de comando completa.
+
+### Novidades
+- **Setup de janela no Windows e no Linux:** verifica o sistema, mostra o que está instalado, o esperado e o que falta, e instala com progresso por etapa. Um item que falha não para os outros e pode ser tentado de novo sozinho. Aberto depois, vira a tela de verificar e reparar.
+- **Sem winget, sem Store e sem conta Microsoft:** Git, Python, WSL2, Ubuntu e cloudflared vêm dos sites oficiais, em versões fixas e com a soma SHA-256 conferida. Cada download fica registrado.
+- **Aplicativo RustBerth:** janela e ícone na bandeja com o estado do servidor, projetos, logs, configuração, dependências, backup e atualização. Avisa quando um deploy termina ou falha, há versão nova ou o serviço para, e abre o painel já conectado.
+- **CLI completa:** `status`, `config`, `service`, `projects`, `promote`, `rollback`, `logs` e `backup`, com `--json`, códigos de saída, exemplos na ajuda e complemento para bash, zsh e PowerShell. Funciona com o painel fora do ar.
+- **Backup:** cópia diária de configuração, chave e banco, com as 7 últimas guardadas. Restaure com `rustberth backup restore`.
+- **Volta automática também no Windows:** se a versão nova não responder, a anterior é devolvida com o banco copiado.
+- **Remoção em janela**, escolhendo o que manter.
+- Logos oficiais dos frameworks no painel.
+
+### Atualizando da 0.3.1
+- Projetos, domínios, usuários e configuração continuam como estão. Atualize pelo painel ou com `rustberth update`.
+- No Windows, baixe o `rustberth-setup-0.4.0-x64.exe` para instalar em máquinas novas. O `.msi` continua disponível.
+- O backup diário vem ligado e usa espaço na pasta de dados. Desligue em **Configurações › Geral** ou com `rustberth config set auto_backup não`.
+- Nesta primeira atualização no Windows quem troca a versão ainda é a 0.3.1, que não volta sozinha. A volta automática vale a partir da próxima.
+- Scripts que leem a saída da CLI: `--json` agora sai em uma linha, e `status` e `doctor` saem com 3 quando falta algo essencial.
+
+### Projeto
+- Novo pacote `desktop/` e decisões D15 a D17 em `docs/DECISOES.md`.
+- As issues #1 a #6 foram conferidas com o código; o que falta validar está em `docs/MVP.md`.
+
+---
+
 ## [0.3.1] - 2026-12-30
 
 Primeira versão publicada. A 0.3.0 não chegou a sair, porque o instalador do Windows não montava.

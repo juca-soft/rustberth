@@ -132,6 +132,29 @@ pub fn same_origin(headers: &HeaderMap) -> bool {
     get("host") == Some(origin)
 }
 
+/// Links de entrada de uso único, criados pelo app e pela CLI.
+#[derive(Default)]
+pub struct Tickets(Mutex<HashMap<String, (String, String, Instant)>>);
+
+const TICKET_LIFE: Duration = Duration::from_secs(60);
+
+impl Tickets {
+    /// Guarda só o hash do código, como nas sessões.
+    pub fn create(&self, user_id: String, next: String) -> String {
+        let code = crate::config::random_token();
+        let mut t = self.0.lock().unwrap();
+        t.retain(|_, (_, _, at)| at.elapsed() < TICKET_LIFE);
+        t.insert(token_hash(&code), (user_id, next, Instant::now()));
+        code
+    }
+
+    /// (usuário, página). Cada código sai da lista na primeira tentativa.
+    pub fn take(&self, code: &str) -> Option<(String, String)> {
+        let (user, next, at) = self.0.lock().unwrap().remove(&token_hash(code))?;
+        (at.elapsed() < TICKET_LIFE).then_some((user, next))
+    }
+}
+
 /// Limite de senhas erradas por endereço.
 #[derive(Default)]
 pub struct Limiter {
@@ -182,6 +205,18 @@ mod tests {
 
     fn headers(list: &[(&'static str, &str)]) -> HeaderMap {
         list.iter().map(|(k, v)| (k.parse::<header::HeaderName>().unwrap(), v.parse().unwrap())).collect()
+    }
+
+    #[test]
+    fn link_de_entrada_vale_uma_vez() {
+        let t = Tickets::default();
+        let code = t.create("u1".into(), "/x".into());
+        assert_eq!(t.take("outro"), None);
+        assert_eq!(t.take(&code), Some(("u1".into(), "/x".into())));
+        assert_eq!(t.take(&code), None);
+        let old = t.create("u1".into(), "/".into());
+        t.0.lock().unwrap().get_mut(&token_hash(&old)).unwrap().2 = Instant::now().checked_sub(TICKET_LIFE).unwrap();
+        assert_eq!(t.take(&old), None);
     }
 
     #[test]

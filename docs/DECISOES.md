@@ -140,7 +140,7 @@ As versões vêm da última release do repositório, com a soma SHA-256 que o Gi
 
 - **Por que não um repositório apt:** seria mais uma infraestrutura e uma chave para cuidar, e não serve ao Windows.
 - **Confiança:** quem publica no repositório publica para os servidores. A soma protege o download, não uma conta comprometida. Assinar os pacotes com chave fora do GitHub fica para depois.
-- **Instalar sozinho:** vem desligado. No Linux, o assistente sugere ligar e a pessoa confirma. No Windows não sugere, porque lá não há volta automática.
+- **Instalar sozinho:** vem desligado. O assistente sugere ligar e a pessoa confirma. Desde a 0.4.0 a volta automática vale também no Windows.
 - **Fork:** troque `repo` em `[update]`.
 
 ## D13. Primeiro acesso pelo navegador
@@ -157,3 +157,31 @@ A configuração é um assistente no painel, no modelo dos controladores de rede
 **Data:** 2026-12-30
 
 `rustberth uninstall` e o painel oferecem manter projetos, configuração, logs e ferramentas, tudo marcado por padrão. Apagar é sempre uma escolha explícita. Programas do sistema, como Docker e Git, nunca são removidos, porque outros podem depender deles.
+
+## D15. O aplicativo é uma janela para a CLI
+
+**Data:** 2026-12-30
+
+O aplicativo não tem regra própria: cada botão é um comando do `rustberth`, pedido pela ponte (`rustberth bridge`). Assim, app, CLI e painel não divergem, e o que funciona no terminal com o painel fora do ar funciona na janela.
+
+- **Por que stdin/stdout e não uma porta ou socket:** quem inicia o processo já é quem conversa com ele. Não há nada novo escutando, nem token para guardar.
+- **Por que iced e não uma janela com navegador embutido:** o Windows Server pode não ter o WebView2, e no Linux a versão do WebKit muda com a distribuição. O desenho é por software, então funciona em máquina virtual e em acesso remoto sem placa de vídeo.
+- **Custo aceito:** a janela é redesenhada no estilo do painel, em vez de reaproveitar o React. Por isso ela cobre a administração do servidor, e o resto continua no painel.
+
+## D16. Instaladores oficiais no lugar do winget
+
+**Data:** 2026-12-30
+
+O setup baixa os instaladores do site de cada projeto, numa versão fixada com SHA-256 em cada release do RustBerth, e roda em modo silencioso.
+
+- **Por quê:** o winget não existe em todo Windows Server, depende da Microsoft Store e às vezes pede aceite na tela. A versão também mudava de um dia para o outro.
+- **Consequência:** subir a versão de uma dependência é uma mudança no RustBerth. Quem já tem versão compatível instalada continua com ela.
+
+## D17. O setup é o aplicativo com o pacote dentro
+
+**Data:** 2026-12-30
+
+O `rustberth-setup-<versão>-x64.exe` é o mesmo `rustberth-app`, com o `.msi` embutido. Ele instala o pacote sem telas do Windows Installer e segue na própria janela, que depois vira a de verificar e reparar.
+
+- **O `.msi` continua publicado:** a atualização usa ele, e serve para instalar em lote.
+- **Sem assinatura de código:** o Windows SmartScreen avisa na primeira execução. Assinar exige um certificado e fica para depois.

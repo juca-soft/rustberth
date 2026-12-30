@@ -56,6 +56,7 @@ pub fn router(state: AppState) -> Router {
         .route("/github/connect", post(github::connect))
         .route("/github/repos", get(github::repos))
         .route("/system/doctor", get(system::doctor))
+        .route("/system/overview", get(system::overview))
         .route("/settings", get(system::get_settings).put(system::put_settings))
         .route("/metrics", get(system::metrics))
         .route("/onboarding/finish", post(system::finish_onboarding))
@@ -68,6 +69,7 @@ pub fn router(state: AppState) -> Router {
         .route("/toolchains/{id}", post(system::install_toolchain))
         .route("/auth/password", post(auth::change_password))
         .route("/auth/users", post(auth::save_user))
+        .route("/auth/ticket", post(auth::create_ticket))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_admin));
 
     let api = Router::new()
@@ -76,6 +78,7 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/setup", post(auth::setup))
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))
+        .route("/auth/ticket/{code}", get(auth::use_ticket))
         .route("/github/callback", get(github::callback))
         .route("/github/installed", get(github::installed))
         .merge(protected)

@@ -29,13 +29,30 @@ pub async fn get_settings(State(st): State<AppState>) -> ApiResult<Json<Settings
 
 /// Muda só os campos enviados.
 pub async fn put_settings(State(st): State<AppState>, Json(changes): Json<Map<String, Value>>) -> ApiResult<Json<Settings>> {
-    let mut all = serde_json::to_value(settings::load(&st.db, &st.cfg).await?).map_err(anyhow::Error::from)?;
-    for (k, v) in changes {
-        all[k] = v;
+    Ok(Json(settings::merge(&st.db, &st.cfg, changes).await?.map_err(ApiError::BadRequest)?))
+}
+
+/// Tudo o que o `rustberth status` e o aplicativo mostram, numa chamada.
+pub async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
+    let mut v = crate::manage::overview::stored(&st.db, &st.cfg).await?;
+    let projects = crate::repo::list_projects(&st.db).await?;
+    let states = futures::future::join_all(projects.iter().map(|p| async {
+        let s = st.drivers.get(p.driver).status(p, &p.slug).await.ok()?;
+        Some((p.slug.clone(), serde_json::to_value(s).ok()?["state"].clone()))
+    }))
+    .await;
+    for (slug, state) in states.into_iter().flatten() {
+        if let Some(p) = v["projects"].as_array_mut().into_iter().flatten().find(|p| p["slug"] == slug.as_str()) {
+            p["state"] = state;
+        }
     }
-    let s: Settings = serde_json::from_value(all).map_err(|e| ApiError::BadRequest(format!("configuração inválida: {e}")))?;
-    settings::save(&st.db, s).await?.map_err(ApiError::BadRequest)?;
-    get_settings(State(st)).await
+    let engine = st.cfg.container.command.clone();
+    v["docker"] = serde_json::json!(tokio::task::spawn_blocking(move || crate::system::engine_version(&engine)).await.ok().flatten());
+    let mut machine = serde_json::to_value(st.metrics.snapshot()).map_err(anyhow::Error::from)?;
+    machine["history"] = Value::Null;
+    v["machine"] = machine;
+    v["update"] = serde_json::to_value(st.updater.status()).map_err(anyhow::Error::from)?;
+    Ok(Json(v))
 }
 
 pub async fn metrics(State(st): State<AppState>) -> Json<Metrics> {

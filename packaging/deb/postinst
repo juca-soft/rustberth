@@ -29,6 +29,11 @@ if [ "$1" = "configure" ]; then
     chown -R rustberth:rustberth "$DATA"
     chmod 750 "$DATA"
 
+    # complemento de comandos do bash e do zsh, sempre o da versão instalada
+    mkdir -p /usr/share/bash-completion/completions /usr/share/zsh/vendor-completions
+    /usr/bin/rustberth completions bash >/usr/share/bash-completion/completions/rustberth || true
+    /usr/bin/rustberth completions zsh >/usr/share/zsh/vendor-completions/_rustberth || true
+
     if [ -d /run/systemd/system ]; then
         systemctl daemon-reload
         systemctl enable rustberth.service >/dev/null 2>&1 || true
@@ -44,6 +49,7 @@ if [ "$1" = "configure" ]; then
 
   1. Instale o que faltar no servidor (Docker, Node.js e cloudflared):
        sudo rustberth setup
+     Com área de trabalho, abra "RustBerth" no menu de aplicativos.
 
   2. Abra o assistente no navegador e crie o administrador. O link aparece no
      fim do setup, ou a qualquer momento com:

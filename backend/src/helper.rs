@@ -197,7 +197,79 @@ pub fn request(req: &Request) -> Result<()> {
     }
 }
 
+/// Começa a atualização ou a remoção num processo próprio, que sobrevive a quem pediu. O
+/// andamento sai em [`state`]. Quem chama já é administrador.
+pub fn detach(config_path: &Path, req: &Request) -> Result<()> {
+    #[cfg(windows)]
+    {
+        let _ = config_path;
+        request(req)
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        check_packaged()?;
+        let mut c = Command::new(std::env::current_exe()?);
+        c.arg("--config").arg(config_path).arg("--yes");
+        match req {
+            Request::Update => c.arg("update"),
+            Request::Uninstall { keep } => c.args(["uninstall", "--keep", &keep.list()]),
+        };
+        c.process_group(0).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().context("iniciando em segundo plano")?;
+        Ok(())
+    }
+}
+
+/// Resultado de um comando elevado, para o aplicativo que o pediu (Windows). `id` só confirma que
+/// a resposta é deste pedido.
+pub fn save_result(id: &str, r: &Result<crate::manage::Reply>) -> Result<()> {
+    let dir = state_dir();
+    std::fs::create_dir_all(&dir)?;
+    let v = match r {
+        Ok(r) => serde_json::json!({ "id": id, "code": r.code, "data": r.data }),
+        Err(e) => serde_json::json!({ "id": id, "error": format!("{e:#}") }),
+    };
+    Ok(std::fs::write(dir.join("result.json"), v.to_string())?)
+}
+
 // ---------------------------------------------------------------- lado com privilégios
+
+pub fn admin_hint() -> &'static str {
+    if cfg!(windows) { "Abra o terminal como administrador" } else { "Rode com sudo" }
+}
+
+pub fn need_admin(cmd: &str) -> Result<()> {
+    if !is_admin() {
+        bail!("{cmd} exige permissão de administrador. {}", admin_hint());
+    }
+    Ok(())
+}
+
+/// O próprio RustBerth com a conta dona dos dados. Quem já não é root usa a conta que tem.
+pub fn service_command(config_path: &Path, args: &[&str]) -> Result<Command> {
+    let exe = std::env::current_exe()?;
+    #[cfg(unix)]
+    let mut c = {
+        // SAFETY: geteuid não tem pré-condição.
+        let root = unsafe { libc::geteuid() } == 0;
+        if root && quiet(Command::new("id").args(["-u", "rustberth"])).is_ok() {
+            let mut c = Command::new("runuser");
+            c.args(["-u", "rustberth", "--"]).arg(exe);
+            c
+        } else {
+            Command::new(exe)
+        }
+    };
+    #[cfg(windows)]
+    let mut c = {
+        use std::os::windows::process::CommandExt;
+        let mut c = Command::new(exe);
+        c.creation_flags(0x0800_0000);
+        c
+    };
+    c.arg("--config").arg(config_path).args(args);
+    Ok(c)
+}
 
 pub fn is_admin() -> bool {
     #[cfg(unix)]
@@ -342,8 +414,30 @@ async fn download(http: &reqwest::Client, cfg: &UpdateConfig, asset: &updates::A
     Ok(())
 }
 
+/// O aplicativo de janela acompanha a versão do servidor, inclusive na volta. Sem ele (instalação
+/// anterior à 0.4.0) não há o que guardar, e uma falha aqui não impede o servidor de voltar.
+fn keep_app(back: bool) {
+    let app = exe_path().with_file_name(if cfg!(windows) { "rustberth-app.exe" } else { "rustberth-app" });
+    let copy = state_dir().join("rustberth-app.previous");
+    if !back {
+        let _ = std::fs::remove_file(&copy);
+        let _ = std::fs::copy(&app, &copy);
+    } else if copy.exists() {
+        // troca pelo nome: o app aberto continua com o arquivo antigo
+        let tmp = app.with_extension("voltando");
+        let old = app.with_extension("trocado");
+        let _ = std::fs::remove_file(&old);
+        if std::fs::copy(&copy, &tmp).is_ok() {
+            let _ = std::fs::rename(&app, &old);
+            let _ = std::fs::rename(&tmp, &app);
+            let _ = std::fs::remove_file(&old);
+        }
+        let _ = std::fs::remove_file(&copy);
+    }
+}
+
 /// Espera o painel responder com a versão nova.
-async fn healthy(cfg: &Config, version: &str, limit: Duration) -> bool {
+pub async fn healthy(cfg: &Config, version: &str, limit: Duration) -> bool {
     let url = format!("{}/api/health", cfg.local_url());
     let Ok(http) = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(3)).build() else { return false };
     let start = std::time::Instant::now();
@@ -375,9 +469,10 @@ fn as_service(config_path: &Path, args: &[&str]) -> Result<String> {
 #[cfg(unix)]
 async fn install(config_path: &Path, cfg: &Config, p: &Progress, package: &Path, version: &str) -> Result<()> {
     p.step("installing", "Guardando uma cópia do banco e da versão atual", None);
-    let backup = as_service(config_path, &["backup"]).context("copiando o banco")?;
+    let backup = as_service(config_path, &["db-backup"]).context("copiando o banco")?;
     let previous = state_dir().join("rustberth.previous");
     std::fs::copy(exe_path(), &previous).context("guardando a versão atual")?;
+    keep_app(false);
 
     p.step("installing", &format!("Instalando a versão {version}"), None);
     let installed = quiet(
@@ -390,6 +485,7 @@ async fn install(config_path: &Path, cfg: &Config, p: &Progress, package: &Path,
     let error = match installed {
         Ok(_) if healthy(cfg, version, HEALTH_LIMIT).await => {
             let _ = std::fs::remove_file(&previous);
+            let _ = std::fs::remove_file(state_dir().join("rustberth-app.previous"));
             p.step("done", &format!("RustBerth atualizado para {version}"), None);
             return Ok(());
         }
@@ -398,12 +494,13 @@ async fn install(config_path: &Path, cfg: &Config, p: &Progress, package: &Path,
     };
 
     p.step("installing", "Voltando para a versão anterior", None);
+    keep_app(true);
     let back = (|| {
         systemctl(&["stop", "rustberth.service"])?;
         let tmp = exe_path().with_extension("voltando");
         std::fs::copy(&previous, &tmp)?;
         std::fs::rename(&tmp, exe_path())?;
-        as_service(config_path, &["restore", &backup])?;
+        as_service(config_path, &["db-restore", &backup])?;
         systemctl(&["start", "rustberth.service"])
     })();
     match back {
@@ -419,24 +516,56 @@ async fn install(config_path: &Path, cfg: &Config, p: &Progress, package: &Path,
 
 #[cfg(windows)]
 async fn install(_config_path: &Path, cfg: &Config, p: &Progress, package: &Path, version: &str) -> Result<()> {
-    backup(cfg).await.context("copiando o banco")?;
+    use crate::svc::{control, Action};
+    p.step("installing", "Guardando uma cópia do banco e da versão atual", None);
+    let copy = backup(cfg).await.context("copiando o banco")?;
+    let previous = state_dir().join("rustberth.previous.exe");
+    std::fs::copy(exe_path(), &previous).context("guardando a versão atual")?;
+    keep_app(false);
+
     p.step("installing", &format!("Instalando a versão {version}"), None);
     // o instalador para o serviço, troca o executável e sobe tudo de novo
-    quiet(Command::new("msiexec").arg("/i").arg(package).args(["/qn", "/norestart"]))
-        .context("o instalador do Windows falhou (a conta do serviço precisa ser administradora)")?;
+    let installed = quiet(Command::new("msiexec").arg("/i").arg(package).args(["/qn", "/norestart"]));
     p.step("checking", "Esperando o painel responder", None);
-    if !healthy(cfg, version, HEALTH_LIMIT).await {
-        bail!("a versão {version} foi instalada, mas o painel não respondeu. Veja data\\logs\\rustberth.log");
+    let error = match installed {
+        Ok(_) if healthy(cfg, version, HEALTH_LIMIT).await => {
+            let _ = std::fs::remove_file(&previous);
+            let _ = std::fs::remove_file(state_dir().join("rustberth-app.previous"));
+            p.step("done", &format!("RustBerth atualizado para {version}"), None);
+            return Ok(());
+        }
+        Ok(_) => format!("a versão {version} foi instalada, mas o painel não respondeu"),
+        // o Windows desfaz sozinho uma instalação que falhou
+        Err(e) => format!("o instalador do Windows falhou, e a conta do serviço precisa ser administradora: {e:#}"),
+    };
+
+    p.step("installing", "Voltando para a versão anterior", None);
+    keep_app(true);
+    let back = (|| -> Result<()> {
+        let _ = control(Action::Stop);
+        // o agente também usa o executável
+        let _ = quiet(Command::new("taskkill").args(["/F", "/T", "/IM", "rustberth.exe"]));
+        std::fs::copy(&previous, exe_path()).context("devolvendo o executável")?;
+        restore(cfg, &copy)?;
+        control(Action::Start)?;
+        let _ = quiet(Command::new("schtasks").args(["/Run", "/TN", "RustBerth Agent"]));
+        Ok(())
+    })();
+    match back {
+        Ok(()) if healthy(cfg, updates::CURRENT, HEALTH_LIMIT).await => {
+            p.step("rolled_back", "A versão anterior voltou ao ar", Some(&error));
+            Ok(())
+        }
+        Ok(()) => bail!("{error}. Voltei para a versão {}, mas o painel ainda não respondeu", updates::CURRENT),
+        Err(e) => bail!("{error}. Também não consegui voltar: {e:#}"),
     }
-    p.step("done", &format!("RustBerth atualizado para {version}"), None);
-    Ok(())
 }
 
 // ---------------------------------------------------------------- cópia do banco (conta do serviço)
 
 const BACKUPS: usize = 3;
 
-/// `rustberth backup`: cópia consistente do banco, mesmo com o serviço no ar.
+/// `rustberth db-backup`: cópia consistente do banco, mesmo com o serviço no ar.
 pub async fn backup(cfg: &Config) -> Result<PathBuf> {
     use sqlx::Connection;
     let dir = cfg.data_dir.join("backups");
@@ -459,16 +588,33 @@ pub async fn backup(cfg: &Config) -> Result<PathBuf> {
     Ok(file)
 }
 
-/// `rustberth restore`: volta o banco para uma cópia. Só com o serviço parado.
+/// `rustberth db-restore`: volta o banco para uma cópia. Só com o serviço parado.
 pub fn restore(cfg: &Config, file: &Path) -> Result<()> {
     let db = cfg.db_path();
     let tmp = db.with_extension("restaurando");
     std::fs::copy(file, &tmp).with_context(|| format!("lendo {}", file.display()))?;
+    // o diário do banco antigo sobre o novo o corromperia: sem apagar, não troca
     for extra in ["-wal", "-shm"] {
-        let _ = std::fs::remove_file(PathBuf::from(format!("{}{extra}", db.display())));
+        let old = PathBuf::from(format!("{}{extra}", db.display()));
+        patient(|| gone(&old)).with_context(|| format!("apagando {}", old.display()))?;
     }
-    std::fs::rename(&tmp, &db)?;
+    patient(|| std::fs::rename(&tmp, &db)).with_context(|| format!("trocando {}", db.display()))?;
     Ok(())
+}
+
+/// No Windows, um arquivo aberto por outro processo (o serviço que está encerrando, o antivírus)
+/// não pode ser trocado nem apagado. Costuma ser liberado logo: espera até 10 segundos.
+pub fn patient<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let start = std::time::Instant::now();
+    loop {
+        match f() {
+            // 5: acesso negado, 32: em uso por outro processo
+            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32)) && start.elapsed() < Duration::from_secs(10) => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            r => return r,
+        }
+    }
 }
 
 // ---------------------------------------------------------------- remoção
@@ -669,7 +815,7 @@ fn remove_package(keep: Keep) -> Result<()> {
 }
 
 /// Apaga arquivo ou pasta. Um link é apagado, nunca seguido.
-fn gone(p: &Path) -> std::io::Result<()> {
+pub fn gone(p: &Path) -> std::io::Result<()> {
     let r = match std::fs::symlink_metadata(p) {
         Err(e) => Err(e),
         Ok(m) if m.is_dir() => std::fs::remove_dir_all(p),

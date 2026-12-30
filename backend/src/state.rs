@@ -1,5 +1,5 @@
 use crate::{
-    auth::Limiter, cloudflare, config::Config, crypto::SecretBox, deploy::Deployer, drivers::Drivers, github::GitHub,
+    auth::{Limiter, Tickets}, cloudflare, config::Config, crypto::SecretBox, deploy::Deployer, drivers::Drivers, github::GitHub,
     logs::LogHub, metrics::Sampler, ports::PortPool, proxy::Proxy, toolchains::Toolchains, updates::Updater,
 };
 use sqlx::SqlitePool;
@@ -21,4 +21,5 @@ pub struct AppState {
     pub limiter: Arc<Limiter>,
     pub metrics: Arc<Sampler>,
     pub updater: Arc<Updater>,
+    pub tickets: Arc<Tickets>,
 }
