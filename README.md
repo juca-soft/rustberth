@@ -9,7 +9,7 @@
 Conecte o GitHub, faça push e o projeto sobe com domínio, HTTPS e preview por branch.
 
 [![CI](https://github.com/juca-soft/rustberth/actions/workflows/ci.yml/badge.svg)](https://github.com/juca-soft/rustberth/actions/workflows/ci.yml)
-![Versão](https://img.shields.io/badge/vers%C3%A3o-0.3.0-2b62cc)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-0.3.1-2b62cc)
 [![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-2b62cc)](LICENSE)
 ![Rust](https://img.shields.io/badge/Rust-axum%20%2B%20SQLite-b7410e?logo=rust&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white)
@@ -296,7 +296,7 @@ Uma tag `vX.Y.Z` publica a versão pelo [workflow de release](.github/workflows/
 
 ## Estado atual
 
-O projeto está na versão 0.3.0 e ainda não foi validado em produção.
+O projeto está na versão 0.3.1 e ainda não foi validado em produção.
 
 | Parte | Situação |
 |-------|----------|
@@ -304,8 +304,9 @@ O projeto está na versão 0.3.0 e ainda não foi validado em produção.
 | Deploy, previews, proxy e domínios | Testado no Linux com GitHub, Cloudflare e motor de containers simulados |
 | Processos nativos | Testado no Linux; falta no Windows |
 | Atualização, volta automática e remoção | Testado no Linux com `apt` e `systemd` simulados; falta uma release real |
-| Pacote `.deb` | Gerado e inspecionado; falta instalar em máquina limpa |
-| Windows: serviço, agente, `.msi` e atualização | O código compila; falta testar |
+| Pacote `.deb` | Instalado e removido em máquina limpa (Ubuntu 22.04, amd64 e arm64) a cada release |
+| Windows: `.msi` | Montado, instalado e removido no CI |
+| Windows: serviço, agente e atualização | Os testes unitários passam no CI; falta testar em uso |
 
 A lista do que falta validar está em [docs/MVP.md](docs/MVP.md#o-que-falta-validar).
 
