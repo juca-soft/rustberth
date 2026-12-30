@@ -1,0 +1,43 @@
+[package]
+name = "rustberth-desktop"
+version = "0.4.0"
+edition = "2021"
+description = "Setup com janela e aplicativo de bandeja do RustBerth"
+license = "MIT"
+
+[[bin]]
+name = "rustberth-app"
+path = "src/main.rs"
+
+[dependencies]
+futures = "0.3"
+# desenho por software: Windows Server em VM costuma não ter OpenGL nem Direct3D
+iced = { version = "0.14", default-features = false, features = ["tiny-skia", "tokio", "thread-pool", "canvas", "svg", "advanced", "x11", "wayland", "linux-theme-detection"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+
+resvg = { version = "0.45", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = "0.4"
+libc = "0.2"
+notify-rust = { version = "4", default-features = false, features = ["z-with-tokio"] }
+
+[target.'cfg(windows)'.dependencies]
+notify-rust = "4"
+tray-icon = { version = "0.29", default-features = false }
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[dev-dependencies]
+iced_test = { version = "0.14", default-features = false }
