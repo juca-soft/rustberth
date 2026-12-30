@@ -593,11 +593,28 @@ pub fn restore(cfg: &Config, file: &Path) -> Result<()> {
     let db = cfg.db_path();
     let tmp = db.with_extension("restaurando");
     std::fs::copy(file, &tmp).with_context(|| format!("lendo {}", file.display()))?;
+    // o diário do banco antigo sobre o novo o corromperia: sem apagar, não troca
     for extra in ["-wal", "-shm"] {
-        let _ = std::fs::remove_file(PathBuf::from(format!("{}{extra}", db.display())));
+        let old = PathBuf::from(format!("{}{extra}", db.display()));
+        patient(|| gone(&old)).with_context(|| format!("apagando {}", old.display()))?;
     }
-    std::fs::rename(&tmp, &db)?;
+    patient(|| std::fs::rename(&tmp, &db)).with_context(|| format!("trocando {}", db.display()))?;
     Ok(())
+}
+
+/// No Windows, um arquivo aberto por outro processo (o serviço que está encerrando, o antivírus)
+/// não pode ser trocado nem apagado. Costuma ser liberado logo: espera até 10 segundos.
+pub fn patient<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let start = std::time::Instant::now();
+    loop {
+        match f() {
+            // 5: acesso negado, 32: em uso por outro processo
+            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32)) && start.elapsed() < Duration::from_secs(10) => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            r => return r,
+        }
+    }
 }
 
 // ---------------------------------------------------------------- remoção

@@ -43,7 +43,7 @@ pub async fn create(cfg: &Config, config_path: &Path, projects: bool) -> Result<
     })
     .await?;
     // a cópia solta era só para entrar no pacote
-    let _ = std::fs::remove_file(db);
+    let _ = helper::patient(|| std::fs::remove_file(&db));
     r
 }
 
@@ -90,7 +90,7 @@ fn pack(cfg: &Config, config_path: &Path, db: &Path, projects: bool) -> Result<C
         let _ = std::fs::remove_file(&tmp);
         return Err(e.context("montando o backup"));
     }
-    std::fs::rename(&tmp, &file)?;
+    helper::patient(|| std::fs::rename(&tmp, &file))?;
     Ok(Created { size: std::fs::metadata(&file)?.len(), file })
 }
 
@@ -296,12 +296,12 @@ pub fn unpack(cfg: &Config, from: impl Read) -> Result<()> {
             std::fs::create_dir_all(&dest)?;
             for item in std::fs::read_dir(p.path())?.flatten() {
                 let to = dest.join(item.file_name());
-                helper::gone(&to)?;
-                std::fs::rename(item.path(), to)?;
+                helper::patient(|| helper::gone(&to))?;
+                helper::patient(|| std::fs::rename(item.path(), &to))?;
             }
         }
         helper::restore(cfg, &db)?;
-        std::fs::rename(&key, cfg.master_key_path())?;
+        helper::patient(|| std::fs::rename(&key, cfg.master_key_path()))?;
         Ok(())
     })();
     let _ = std::fs::remove_dir_all(&tmp);
@@ -335,6 +335,20 @@ mod tests {
         n
     }
 
+    /// Um diário que sobrou do banco antigo corromperia o novo.
+    #[tokio::test]
+    async fn a_volta_apaga_o_diario_antigo() {
+        let root = std::env::temp_dir().join(format!("rb-wal-{}", uuid::Uuid::new_v4()));
+        let (a, _) = server(&root, "antes").await;
+        let copy = helper::backup(&a).await.unwrap();
+        let wal = PathBuf::from(format!("{}-wal", a.db_path().display()));
+        std::fs::write(&wal, "lixo").unwrap();
+        helper::restore(&a, &copy).unwrap();
+        assert!(!wal.exists());
+        assert_eq!(name(&a).await, "antes");
+        helper::patient(|| std::fs::remove_dir_all(&root)).unwrap();
+    }
+
     #[tokio::test]
     async fn vai_e_volta() {
         let root = std::env::temp_dir().join(format!("rb-backup-{}", uuid::Uuid::new_v4()));
@@ -365,7 +379,7 @@ mod tests {
         // lixo não toca em nada
         assert!(unpack(&b, &b"lixo"[..]).is_err());
         assert_eq!(name(&b).await, "antes");
-        std::fs::remove_dir_all(root).unwrap();
+        helper::patient(|| std::fs::remove_dir_all(&root)).unwrap();
     }
 
     #[test]
