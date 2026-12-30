@@ -1,0 +1,13 @@
+# Iniciado só pelo rustberth-helper.path. O pedido escolhe apenas entre atualizar para a última
+# release oficial e remover: versão, endereço e caminhos não vêm dele.
+
+[Unit]
+Description=RustBerth: atualização e remoção
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/rustberth helper --config /etc/rustberth/rustberth.toml
+# o apt em andamento não pode ser interrompido no meio
+KillMode=process
+TimeoutStartSec=30min

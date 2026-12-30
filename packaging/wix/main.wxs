@@ -8,9 +8,10 @@
 
   O que faz:
     - instala rustberth.exe em C:\Program Files\RustBerth e coloca no PATH;
-    - cria atalhos no Menu Iniciar ("Configurar RustBerth" e "Diagnostico");
+    - cria atalhos no Menu Iniciar ("Configurar", "Diagnostico" e "Remover");
     - ao terminar uma instalação com interface, abre o `rustberth setup`, que instala
-      as dependencias, cria o serviço RustBerth e a tarefa do agente;
+      as dependencias, cria o serviço RustBerth e a tarefa do agente, e abre o assistente
+      no navegador;
     - na desinstalação, para e remove o serviço e as tarefas agendadas
       (a configuração e os dados em C:\ProgramData\RustBerth são mantidos).
   UpgradeCode NUNCA muda entre versões (é o que permite atualizar por cima).
@@ -55,6 +56,12 @@
                     Target="[INSTALLFOLDER]rustberth.exe" Arguments="setup" WorkingDirectory="INSTALLFOLDER" />
           <Shortcut Id="DoctorShortcut" Name="Diagnostico do RustBerth"
                     Target="[System64Folder]cmd.exe" Arguments="/k &quot;&quot;[INSTALLFOLDER]rustberth.exe&quot; doctor&quot;"
+                    WorkingDirectory="INSTALLFOLDER" />
+          <!-- pergunta o que manter; o "Aplicativos instalados" do Windows mantem os dados -->
+          <Shortcut Id="UninstallShortcut" Name="Remover RustBerth"
+                    Description="Remove o RustBerth e pergunta o que manter"
+                    Target="[System64Folder]WindowsPowerShell\v1.0\powershell.exe"
+                    Arguments="-NoProfile -Command &quot;Start-Process cmd.exe -Verb RunAs -ArgumentList '/k rustberth uninstall'&quot;"
                     WorkingDirectory="INSTALLFOLDER" />
           <RemoveFolder Id="RemoveAppMenu" On="uninstall" />
           <RegistryValue Root="HKLM" Key="Software\JUCA Soft\RustBerth" Name="shortcuts"

@@ -236,6 +236,16 @@ pub async fn all_domains(db: &SqlitePool) -> sqlx::Result<Vec<(String, String)>>
     sqlx::query_as("SELECT hostname, project_id FROM domains").fetch_all(db).await
 }
 
+/// Endereços que o RustBerth publicou na Cloudflare: domínios e previews abertos.
+pub async fn published_hostnames(db: &SqlitePool) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT hostname FROM domains WHERE status IN ('active', 'error') \
+         UNION SELECT hostname FROM previews WHERE closed_at IS NULL AND hostname IS NOT NULL",
+    )
+    .fetch_all(db)
+    .await
+}
+
 // ---------- previews ----------
 
 pub async fn list_previews(db: &SqlitePool, project_id: &str) -> sqlx::Result<Vec<Preview>> {
@@ -391,6 +401,16 @@ pub async fn create_deployment(
         .execute(db)
         .await?;
     get_deployment(db, &id).await
+}
+
+pub async fn has_projects(db: &SqlitePool) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM projects)").fetch_one(db).await
+}
+
+pub async fn has_running_deploys(db: &SqlitePool) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM deployments WHERE status IN ('queued', 'fetching', 'building', 'starting'))")
+        .fetch_one(db)
+        .await
 }
 
 pub async fn get_deployment(db: &SqlitePool, id: &str) -> sqlx::Result<Deployment> {

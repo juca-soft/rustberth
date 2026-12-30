@@ -3,7 +3,7 @@
 use crate::{
     auth::{self, Limiter},
     error::{ApiError, ApiResult},
-    repo,
+    repo, settings,
     state::AppState,
 };
 use axum::{
@@ -20,14 +20,20 @@ use std::net::SocketAddr;
 pub async fn state(State(st): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     let user = auth::current_user(&st.db, &headers).await?;
     let setup = user.is_none() && repo::count_users(&st.db).await? == 0;
-    Ok(Json(json!({ "user": user, "setup_required": setup })))
+    // o nome do servidor só aparece para quem já entrou
+    let name = match &user {
+        Some(_) => Some(settings::load(&st.db, &st.cfg).await?.server_name),
+        None => None,
+    };
+    let onboarded = settings::onboarded(&st.db).await?;
+    Ok(Json(json!({ "user": user, "setup_required": setup, "onboarded": onboarded, "server_name": name })))
 }
 
 #[derive(Deserialize)]
 pub struct Credentials {
     pub username: String,
     pub password: String,
-    /// Só no primeiro acesso: o admin_token do rustberth.toml.
+    /// Só no primeiro acesso: o código mostrado na instalação.
     #[serde(default)]
     pub token: String,
 }
@@ -40,7 +46,7 @@ fn guard(st: &AppState, peer: SocketAddr, headers: &HeaderMap) -> ApiResult<std:
     Ok(ip)
 }
 
-/// Primeiro acesso: cria o administrador. Exige o token da instalação, que só quem tem acesso
+/// Primeiro acesso: cria o administrador. Exige o código da instalação, que só quem tem acesso
 /// ao servidor conhece.
 pub async fn setup(
     State(st): State<AppState>,
@@ -52,9 +58,9 @@ pub async fn setup(
     if repo::count_users(&st.db).await? > 0 {
         return Err(ApiError::Conflict("o administrador já foi criado. Entre com o usuário e a senha".into()));
     }
-    if !super::constant_eq(c.token.trim().as_bytes(), st.cfg.auth.admin_token.as_bytes()) {
+    if !auth::is_setup_proof(&c.token, &st.cfg.auth.admin_token) {
         st.limiter.failed(ip);
-        return Err(ApiError::BadRequest("token da instalação incorreto. Ele está em admin_token, no rustberth.toml".into()));
+        return Err(ApiError::BadRequest("código incorreto. No servidor, rode `sudo rustberth link` para ver o certo".into()));
     }
     auth::check_new(&c.username, &c.password).map_err(ApiError::BadRequest)?;
     let id = repo::save_user(&st.db, &c.username, &auth::hash(c.password).await?).await?;
@@ -87,6 +93,17 @@ pub async fn logout(State(st): State<AppState>, headers: HeaderMap) -> ApiResult
 pub struct ChangePassword {
     pub current: String,
     pub new: String,
+}
+
+/// Ação sem volta: pede a senha de quem está conectado, com o mesmo limite de tentativas do login.
+pub async fn confirm_password(st: &AppState, peer: SocketAddr, headers: &HeaderMap, password: String) -> ApiResult<()> {
+    let ip = guard(st, peer, headers)?;
+    let user = auth::current_user(&st.db, headers).await?.ok_or(ApiError::Unauthorized)?;
+    if auth::verify(&st.db, &user, password).await?.is_none() {
+        st.limiter.failed(ip);
+        return Err(ApiError::BadRequest("a senha está incorreta".into()));
+    }
+    Ok(())
 }
 
 /// Troca a própria senha. As outras sessões caem; a atual é refeita.

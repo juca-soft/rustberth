@@ -33,6 +33,9 @@ pub struct Config {
     pub container: ContainerConfig,
     #[serde(default)]
     pub agent: AgentConfig,
+    /// De onde vêm as versões novas do RustBerth.
+    #[serde(default)]
+    pub update: crate::updates::UpdateConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -131,6 +134,11 @@ impl Config {
     pub fn master_key_path(&self) -> PathBuf {
         self.data_dir.join("master.key")
     }
+    /// Endereço do painel visto da própria máquina.
+    pub fn local_url(&self) -> String {
+        format!("http://{}", self.listen.replace("0.0.0.0", "127.0.0.1").replace("[::]", "[::1]"))
+    }
+
     pub fn proxy_port(&self) -> u16 {
         self.proxy_listen.rsplit(':').next().and_then(|p| p.parse().ok()).unwrap_or(29102)
     }
@@ -215,6 +223,7 @@ token = "{agent}"
 # token = "github_pat_..."
 # webhook_secret = "{webhook}"
 
+# A Cloudflare também é conectada pelo painel. Use isto só se preferir pelo arquivo:
 # [cloudflare]
 # api_token = "..."      # Account/Cloudflare Tunnel:Edit + Zone/DNS:Edit
 # account_id = "..."

@@ -4,7 +4,7 @@
 //! deploy por vez, e um pedido novo cancela os que ainda não começaram a subir.
 
 use crate::{
-    cloudflare::Cloudflare,
+    cloudflare,
     config::Config,
     crypto::SecretBox,
     drivers::{DeployCtx, Drivers},
@@ -56,7 +56,7 @@ pub struct Deps {
     pub ports: PortPool,
     pub proxy: Arc<Proxy>,
     pub github: Arc<GitHub>,
-    pub cloudflare: Option<Cloudflare>,
+    pub cloudflare: cloudflare::Slot,
 }
 
 struct Inner {
@@ -656,7 +656,7 @@ impl Deployer {
         let (slug, host) = chosen.with_context(|| format!("não há endereço livre para o preview de {branch}"))?;
         let port = self.d().ports.reserve(db, self.d().cfg.port_range).await?;
         let preview = repo::upsert_preview(db, &project.id, branch, &slug, port.port, host.as_deref()).await?;
-        if let (Some(cf), Some(h)) = (&self.d().cloudflare, &preview.hostname) {
+        if let (Some(cf), Some(h)) = (self.d().cloudflare.current(), &preview.hostname) {
             if let Err(e) = cf.publish(h, self.d().cfg.proxy_port()).await {
                 tracing::warn!(host = %h, error = %format!("{e:#}"), "não consegui publicar o endereço do preview");
             }
@@ -686,7 +686,7 @@ impl Deployer {
         }
         repo::close_preview(db, &preview.id).await?;
         self.d().proxy.sync().await?;
-        if let (Some(cf), Some(h)) = (&self.d().cloudflare, &preview.hostname) {
+        if let (Some(cf), Some(h)) = (self.d().cloudflare.current(), &preview.hostname) {
             if let Err(e) = cf.unpublish(h).await {
                 tracing::warn!(host = %h, error = %format!("{e:#}"), "não consegui remover o endereço do preview");
             }

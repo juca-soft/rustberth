@@ -324,50 +324,35 @@ fn install_toolchains(opts: &SetupOpts, checks: &[Check], report: &mut Report) {
     }
 }
 
-/// Cria o administrador do painel pela API do serviço que acabou de subir.
-fn create_admin(opts: &SetupOpts, report: &mut Report) {
-    let Ok(cfg) = Config::load(&opts.config_path) else { return };
-    let base = format!("http://{}", cfg.listen);
+/// Endereço do painel e, enquanto não há administrador, o link com o código do primeiro acesso.
+/// Devolve o link quando falta o primeiro acesso.
+pub async fn print_link(cfg: &Config) -> Option<String> {
+    let base = cfg.local_url();
     let http = reqwest::Client::builder().no_proxy().build().unwrap_or_default();
-    let rt = tokio::runtime::Handle::current();
-    let state = rt.block_on(async {
-        for _ in 0..30 {
-            if let Ok(r) = http.get(format!("{base}/api/auth/state")).send().await {
-                return r.json::<serde_json::Value>().await.ok();
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let mut state = None;
+    for _ in 0..30 {
+        if let Ok(r) = http.get(format!("{base}/api/auth/state")).send().await {
+            state = r.json::<serde_json::Value>().await.ok();
+            break;
         }
-        None
-    });
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
     let Some(state) = state else {
-        report.failed.push(("Painel".into(), format!("o serviço não respondeu em {base}"), "veja `rustberth doctor` e os logs do serviço".into()));
-        return;
+        println!("O RustBerth não respondeu em {base}. Veja `rustberth doctor`.");
+        return None;
     };
-    if state["setup_required"] != true {
-        return;
+    let port = cfg.listen.rsplit(':').next().unwrap_or("29100");
+    let first = state["setup_required"] == true;
+    let link = if first { crate::auth::setup_link(cfg) } else { base };
+    println!("\n  {}\n\n    {link}\n", if first { "Abra no navegador para criar o administrador e configurar o servidor:" } else { "Painel:" });
+    if first {
+        println!("  Código do primeiro acesso: {}", crate::auth::setup_code(&cfg.auth.admin_token));
     }
-    if opts.yes {
-        println!("\nFalta criar o administrador: abra {base} e use o admin_token de {}", opts.config_path.display());
-        return;
+    if cfg.listen.starts_with("127.") && !cfg!(windows) {
+        println!("  De outro computador, abra antes um túnel SSH e use o mesmo link:\n    ssh -L {port}:127.0.0.1:{port} usuario@este-servidor");
     }
-    println!("\n▸ Administrador do painel");
-    let Some(name) = ask_text("Usuário (Enter para criar depois, pelo painel):", opts) else { return };
-    loop {
-        let Ok(password) = ask_password() else { return };
-        let r = rt.block_on(save_user(&cfg, &name, &password));
-        match r {
-            Ok(()) => {
-                println!("  ✓ {name} criado. Entre em {base}");
-                return;
-            }
-            Err(e) => {
-                println!("  ✗ {e:#}");
-                if !ask("Tentar de novo?", true, opts) {
-                    return;
-                }
-            }
-        }
-    }
+    println!();
+    first.then_some(link)
 }
 
 /// Pede a senha duas vezes, sem mostrar.
@@ -385,7 +370,7 @@ pub async fn save_user(cfg: &Config, username: &str, password: &str) -> Result<(
     let r = reqwest::Client::builder()
         .no_proxy()
         .build()?
-        .post(format!("http://{}/api/auth/users", cfg.listen))
+        .post(format!("{}/api/auth/users", cfg.local_url()))
         .bearer_auth(&cfg.auth.admin_token)
         .json(&serde_json::json!({ "username": username, "password": password }))
         .send()
@@ -413,12 +398,19 @@ pub fn setup(opts: SetupOpts) -> Result<()> {
     linux::setup(&opts, &checks, &mut report)?;
     #[cfg(windows)]
     windows::setup(&opts, &checks, &mut report)?;
-    create_admin(&opts, &mut report);
-
     println!("\nVerificação (programas recém-instalados podem só aparecer num terminal novo):");
     let cfg = Config::load(&opts.config_path).ok();
     print_doctor(&doctor(cfg.as_ref()));
     report.print();
+    if let Some(cfg) = &cfg {
+        let link = tokio::runtime::Handle::current().block_on(print_link(cfg));
+        #[cfg(windows)]
+        if let Some(link) = link.filter(|_| !opts.yes) {
+            let _ = Command::new("rundll32").args(["url.dll,FileProtocolHandler", &link]).spawn();
+        }
+        #[cfg(not(windows))]
+        let _ = link;
+    }
     if !report.failed.is_empty() {
         bail!("o setup terminou com pendências (veja acima)");
     }

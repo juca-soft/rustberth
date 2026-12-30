@@ -4,7 +4,7 @@ set -e
 # `apt purge rustberth` apaga configuração, dados (projetos, releases, banco) e o usuário.
 # `apt remove` mantém tudo, para uma reinstalação continuar de onde parou.
 if [ "$1" = "purge" ]; then
-    rm -rf /etc/rustberth /var/lib/rustberth
+    rm -rf /etc/rustberth /var/lib/rustberth /var/lib/rustberth-helper
     if getent passwd rustberth >/dev/null; then
         deluser --system rustberth >/dev/null 2>&1 || true
     fi

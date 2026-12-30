@@ -98,9 +98,14 @@ pub async fn callback(State(st): State<AppState>, Query(q): Query<CallbackQuery>
         Ok(install) => Redirect::to(&install),
         Err(e) => {
             tracing::warn!(error = %format!("{e:#}"), "conexão com o GitHub falhou");
-            Redirect::to(&format!("/settings/github?erro={}", encode(&format!("{e:#}"))))
+            Redirect::to(&format!("{}?erro={}", back(&st).await, encode(&format!("{e:#}"))))
         }
     }
+}
+
+/// Quem conectou durante o primeiro acesso volta para o assistente.
+async fn back(st: &AppState) -> &'static str {
+    if settings::onboarded(&st.db).await.unwrap_or(true) { "/settings/github" } else { "/setup" }
 }
 
 #[derive(Deserialize)]
@@ -111,11 +116,9 @@ pub struct InstalledQuery {
 /// Volta da tela em que a pessoa escolhe os repositórios.
 pub async fn installed(State(st): State<AppState>, Query(q): Query<InstalledQuery>) -> Redirect {
     st.github.forget();
-    Redirect::to(match q.setup_action.as_deref() {
-        // quem não é dono da organização só pode pedir a instalação
-        Some("request") => "/settings/github?aviso=aprovacao",
-        _ => "/settings/github?aviso=conectado",
-    })
+    // quem não é dono da organização só pode pedir a instalação
+    let notice = if q.setup_action.as_deref() == Some("request") { "aprovacao" } else { "conectado" };
+    Redirect::to(&format!("{}?aviso={notice}", back(&st).await))
 }
 
 pub async fn disconnect(State(st): State<AppState>) -> ApiResult<Json<Value>> {

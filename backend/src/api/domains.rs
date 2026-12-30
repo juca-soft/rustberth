@@ -54,7 +54,7 @@ pub async fn attach(st: &AppState, p: &Project, host: &str) -> ApiResult<Domain>
 }
 
 async fn publish(st: &AppState, host: &str) -> ApiResult<()> {
-    let (status, error) = match &st.cloudflare {
+    let (status, error) = match st.cloudflare.current() {
         // sem Cloudflare, quem aponta o domínio para o proxy é a pessoa
         None => ("manual", None),
         Some(cf) => match cf.publish(host, st.cfg.proxy_port()).await {
@@ -85,7 +85,7 @@ pub async fn remove(State(st): State<AppState>, Path((id, host)): Path<(String, 
 }
 
 pub async fn detach(st: &AppState, d: &Domain) -> ApiResult<()> {
-    if let Some(cf) = &st.cloudflare {
+    if let Some(cf) = st.cloudflare.current() {
         if let Err(e) = cf.unpublish(&d.hostname).await {
             tracing::warn!(host = %d.hostname, error = %format!("{e:#}"), "não consegui remover o domínio da Cloudflare");
         }

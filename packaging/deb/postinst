@@ -33,6 +33,8 @@ if [ "$1" = "configure" ]; then
         systemctl daemon-reload
         systemctl enable rustberth.service >/dev/null 2>&1 || true
         systemctl restart rustberth.service || true
+        systemctl enable rustberth-helper.path >/dev/null 2>&1 || true
+        systemctl restart rustberth-helper.path || true
     fi
 
     if [ "$FIRST_INSTALL" = "1" ]; then
@@ -40,12 +42,12 @@ if [ "$1" = "configure" ]; then
 
   ⚓ RustBerth instalado.
 
-  Próximo passo (instala Node, Docker e cloudflared, e cria o administrador):
-    sudo rustberth setup
+  1. Instale o que faltar no servidor (Docker, Node.js e cloudflared):
+       sudo rustberth setup
 
-  Painel:  http://127.0.0.1:29100
-  Sem o setup, o primeiro acesso pede este token:
-    sudo grep admin_token $CONF
+  2. Abra o assistente no navegador e crie o administrador. O link aparece no
+     fim do setup, ou a qualquer momento com:
+       sudo rustberth link
 
 EOF
     fi

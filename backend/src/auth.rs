@@ -35,6 +35,30 @@ pub fn check_new(username: &str, password: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Código do primeiro acesso, como `K7QM-2XWD`. Sai do admin_token, então quem lê o rustberth.toml
+/// (ou o log do serviço) o conhece; só vale enquanto não existe nenhum usuário.
+pub fn setup_code(admin_token: &str) -> String {
+    use hmac::{Hmac, Mac};
+    // sem 0/O e 1/I, que se confundem
+    const ABC: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let mut mac = Hmac::<Sha256>::new_from_slice(admin_token.as_bytes()).expect("HMAC aceita qualquer chave");
+    mac.update(b"rustberth: primeiro acesso");
+    let c: String = mac.finalize().into_bytes()[..8].iter().map(|b| ABC[usize::from(b % 32)] as char).collect();
+    format!("{}-{}", &c[..4], &c[4..])
+}
+
+/// O que a pessoa digitou é o código (com ou sem hífen) ou o próprio admin_token?
+pub fn is_setup_proof(typed: &str, admin_token: &str) -> bool {
+    let clean = |s: &str| s.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_uppercase();
+    let same = |a: &str, b: &str| Sha256::digest(a) == Sha256::digest(b);
+    same(typed.trim(), admin_token) || same(&clean(typed), &clean(&setup_code(admin_token)))
+}
+
+/// Link do assistente. O código vai depois do `#`, que o navegador não envia a ninguém.
+pub fn setup_link(cfg: &crate::config::Config) -> String {
+    format!("{}/setup#{}", cfg.local_url(), setup_code(&cfg.auth.admin_token))
+}
+
 pub async fn hash(password: String) -> Result<String> {
     tokio::task::spawn_blocking(move || {
         Argon2::default()
@@ -145,6 +169,16 @@ impl Limiter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codigo_do_primeiro_acesso() {
+        let code = setup_code("token");
+        assert_eq!(code.len(), 9);
+        assert!(is_setup_proof(&code, "token") && is_setup_proof(&code.to_lowercase().replace('-', " "), "token"));
+        assert!(is_setup_proof("token", "token"));
+        assert!(!is_setup_proof("", "token") && !is_setup_proof(&setup_code("outro"), "token"));
+    }
+
 
     fn headers(list: &[(&'static str, &str)]) -> HeaderMap {
         list.iter().map(|(k, v)| (k.parse::<header::HeaderName>().unwrap(), v.parse().unwrap())).collect()

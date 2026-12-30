@@ -18,6 +18,9 @@ RestartSec=3
 # (inclusive os projetos `native`). O `serve` os sobe de novo ao iniciar (reconcile).
 KillMode=control-group
 TimeoutStopSec=20
+# pedidos de atualização e remoção, lidos pelo rustberth-helper
+RuntimeDirectory=rustberth
+RuntimeDirectoryMode=0750
 Environment=RUST_LOG=rustberth=info
 Environment=HOME=/var/lib/rustberth
 

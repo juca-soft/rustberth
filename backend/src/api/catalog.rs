@@ -94,7 +94,7 @@ pub async fn system_info(State(st): State<AppState>) -> Json<Value> {
         "keep_releases": c.keep_releases,
         "container_command": c.container.command.join(" "),
         "agent_listen": c.agent.listen,
-        "cloudflare": c.cloudflare.as_ref().map(|cf| json!({ "account_id": cf.account_id, "tunnel_id": cf.tunnel_id })),
+        "cloudflare": st.cloudflare.current().map(|cf| json!({ "account_id": cf.ids().0, "tunnel_id": cf.ids().1 })),
     }))
 }
 

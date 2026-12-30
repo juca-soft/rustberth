@@ -14,7 +14,9 @@ mod imagegen;
 mod inspect;
 mod error;
 mod github;
+mod helper;
 mod logs;
+mod metrics;
 mod models;
 mod ports;
 mod proxy;
@@ -26,6 +28,7 @@ mod source;
 mod state;
 mod system;
 mod toolchains;
+mod updates;
 mod web;
 
 use anyhow::{bail, Context, Result};
@@ -74,6 +77,35 @@ enum Cmd {
         /// Token do Cloudflare Tunnel (instala o cloudflared como serviço).
         #[arg(long)]
         tunnel_token: Option<String>,
+    },
+    /// Mostra o endereço do painel e, no primeiro acesso, o link com o código.
+    Link,
+    /// Atualiza o RustBerth para a última versão.
+    Update {
+        /// Só diz se há versão nova.
+        #[arg(long)]
+        check: bool,
+    },
+    /// Remove o RustBerth, perguntando o que manter no servidor.
+    Uninstall {
+        /// Não pergunta nada.
+        #[arg(short, long)]
+        yes: bool,
+        /// O que manter: projetos,config,logs,ferramentas (ou `tudo`, `nada`).
+        #[arg(long, value_name = "LISTA")]
+        keep: Option<String>,
+    },
+    /// Atende o pedido de atualização ou remoção feito pelo painel.
+    #[command(hide = true)]
+    Helper,
+    #[command(hide = true)]
+    Backup,
+    #[command(hide = true)]
+    Restore { file: PathBuf },
+    #[command(hide = true)]
+    Cleanup {
+        #[arg(long)]
+        keep: String,
     },
     /// Cria um usuário do painel ou redefine a senha dele (com o servidor rodando).
     User {
@@ -167,6 +199,20 @@ async fn run(cmd: Cmd, config_path: PathBuf, explicit: bool) -> Result<()> {
             println!("✓ {name} pode entrar no painel com a senha nova");
             Ok(())
         }
+        Cmd::Link => {
+            let cfg = config::Config::load(&config_path).context("rode com sudo: só o administrador lê a configuração")?;
+            system::print_link(&cfg).await;
+            Ok(())
+        }
+        Cmd::Update { check } => update_cli(&config_path, check).await,
+        Cmd::Uninstall { yes, keep } => uninstall_cli(&config_path, yes, keep.as_deref()).await,
+        Cmd::Helper => helper::run(&config_path).await,
+        Cmd::Backup => {
+            println!("{}", helper::backup(&config::Config::load(&config_path)?).await?.display());
+            Ok(())
+        }
+        Cmd::Restore { file } => helper::restore(&config::Config::load(&config_path)?, &file),
+        Cmd::Cleanup { keep } => helper::cleanup(&config::Config::load(&config_path)?, helper::Keep::parse(&keep)?).await,
         Cmd::Agent => agent::run(config::Config::load(&config_path)?).await,
         Cmd::Deploy { project, git_ref } => deploy_cli(config::Config::load(&config_path)?, &project, git_ref).await,
         Cmd::Doctor { json } => {
@@ -190,6 +236,57 @@ async fn run(cmd: Cmd, config_path: PathBuf, explicit: bool) -> Result<()> {
     }
 }
 
+fn need_admin(cmd: &str) -> Result<()> {
+    if !helper::is_admin() {
+        bail!(if cfg!(windows) { format!("abra o terminal como administrador e rode `rustberth {cmd}`") } else { format!("rode com sudo: sudo rustberth {cmd}") });
+    }
+    Ok(())
+}
+
+async fn update_cli(config_path: &std::path::Path, check: bool) -> Result<()> {
+    if check {
+        let cfg = config::Config::load(config_path).map(|c| c.update).unwrap_or_default();
+        let http = reqwest::Client::new();
+        match updates::latest(&http, &cfg).await? {
+            Some(r) if updates::is_newer(&r.version, updates::CURRENT) => {
+                println!("Há uma versão nova: {} (instalada: {})\n{}", r.version, updates::CURRENT, r.url)
+            }
+            _ => println!("✓ {} é a última versão", updates::CURRENT),
+        }
+        return Ok(());
+    }
+    need_admin("update")?;
+    if cfg!(windows) {
+        // o instalador encerra este executável: quem continua é a cópia
+        helper::request(&helper::Request::Update)?;
+        println!("Atualizando em segundo plano. O painel volta em alguns minutos.");
+        return Ok(());
+    }
+    helper::update(config_path).await
+}
+
+async fn uninstall_cli(config_path: &std::path::Path, yes: bool, keep: Option<&str>) -> Result<()> {
+    need_admin("uninstall")?;
+    let keep = match (keep.map(helper::Keep::parse).transpose()?, yes) {
+        (Some(k), true) => k,
+        // sem dizer o que apagar, nada é apagado
+        (None, true) => helper::Keep::default(),
+        (_, false) => match helper::ask_keep()? {
+            Some(k) => k,
+            None => {
+                println!("Cancelado. Nada mudou.");
+                return Ok(());
+            }
+        },
+    };
+    if cfg!(windows) {
+        helper::request(&helper::Request::Uninstall { keep })?;
+        println!("Removendo em segundo plano. Leva cerca de um minuto.");
+        return Ok(());
+    }
+    helper::uninstall(config_path, keep).await
+}
+
 fn init(config_path: &std::path::Path, data_dir: &std::path::Path) -> Result<()> {
     if config_path.exists() {
         bail!("{} já existe", config_path.display());
@@ -202,7 +299,7 @@ fn init(config_path: &std::path::Path, data_dir: &std::path::Path) -> Result<()>
     crypto::SecretBox::load_or_create(&data_dir.join("master.key"))?;
     println!("✓ criado {}", config_path.display());
     println!("  dados em {}", data_dir.display());
-    println!("  edite [github] e [cloudflare] e rode `rustberth serve`");
+    println!("  agora rode `rustberth serve` e abra o painel");
     Ok(())
 }
 
@@ -213,7 +310,10 @@ async fn serve(cfg: config::Config, stop: impl std::future::Future<Output = ()> 
     let logs = logs::LogHub::default();
     let drivers = Arc::new(drivers::Drivers::new(cfg.clone()));
     let http = reqwest::Client::builder().user_agent("rustberth").build()?;
-    let cloudflare = cfg.cloudflare.clone().map(|c| cloudflare::Cloudflare::new(c, http.clone()));
+    let cloudflare = cloudflare::Slot::load(&db, &secrets, &cfg, http.clone()).await?;
+    let updater = updates::Updater::new(cfg.clone(), http.clone());
+    let metrics = Arc::new(metrics::Sampler::default());
+    let first_access = repo::count_users(&db).await? == 0;
     let github = Arc::new(github::GitHub::new(http.clone(), db.clone(), secrets.clone(), cfg.github.clone()));
     let ports = ports::PortPool::default();
     let proxy = proxy::Proxy::new(db.clone());
@@ -242,6 +342,8 @@ async fn serve(cfg: config::Config, stop: impl std::future::Future<Output = ()> 
         cloudflare,
         toolchains: toolchains::Toolchains::new(cfg.toolchains_dir(), http),
         limiter: Default::default(),
+        metrics: metrics.clone(),
+        updater: updater.clone(),
     };
 
     let app = api::router(state)
@@ -259,6 +361,11 @@ async fn serve(cfg: config::Config, stop: impl std::future::Future<Output = ()> 
         Err(e) => return Err(e).with_context(|| format!("não consegui escutar em {}", cfg.listen)),
     };
     tracing::info!("RustBerth em http://{}", cfg.listen);
+    if first_access {
+        tracing::info!("primeiro acesso: abra {}", auth::setup_link(&cfg));
+    }
+    tokio::spawn(updater.run(db.clone()));
+    tokio::spawn(metrics.run(cfg.data_dir.clone()));
 
     // Proxy dos domínios. Sem ele o painel e as portas locais continuam funcionando.
     match tokio::net::TcpListener::bind(&cfg.proxy_listen).await {

@@ -1,5 +1,6 @@
 mod auth;
 mod catalog;
+mod cloudflare;
 mod deployments;
 mod domains;
 mod github;
@@ -56,6 +57,13 @@ pub fn router(state: AppState) -> Router {
         .route("/github/repos", get(github::repos))
         .route("/system/doctor", get(system::doctor))
         .route("/settings", get(system::get_settings).put(system::put_settings))
+        .route("/metrics", get(system::metrics))
+        .route("/onboarding/finish", post(system::finish_onboarding))
+        .route("/update", get(system::update_status).post(system::install_update))
+        .route("/update/check", post(system::check_update))
+        .route("/system/uninstall", post(system::uninstall))
+        .route("/cloudflare", get(cloudflare::status).put(cloudflare::connect).delete(cloudflare::disconnect))
+        .route("/cloudflare/discover", post(cloudflare::discover))
         .route("/toolchains", get(system::toolchains))
         .route("/toolchains/{id}", post(system::install_toolchain))
         .route("/auth/password", post(auth::change_password))
