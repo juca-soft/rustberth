@@ -36,12 +36,12 @@ export function EnvEditor({ value, onChange, environments }: { value: EnvVar[]; 
   const rows = value.length ? value : [EMPTY];
   const update = (i: number, patch: Partial<EnvVar>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   // no espaço estreito, chave e valor ficam em cima e as opções embaixo
-  const select = "h-9 min-w-0 rounded-md border border-line bg-surface px-2 text-[13px] text-fg @2xl:w-40 @2xl:shrink-0";
+  const select = "h-10 min-w-0 rounded-field border border-line-strong/70 bg-surface px-2 text-[13px] text-fg @2xl:w-40 @2xl:shrink-0";
 
   return (
     <div className="@container space-y-3">
       {rows.map((r, i) => (
-        <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.25rem] gap-2 border-b border-line pb-3 @2xl:flex @2xl:border-0 @2xl:pb-0">
+        <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.5rem] gap-2 border-b border-line pb-3 @2xl:flex @2xl:border-0 @2xl:pb-0">
           <Input
             mono
             aria-label="Chave"
@@ -76,7 +76,7 @@ export function EnvEditor({ value, onChange, environments }: { value: EnvVar[]; 
             type="button"
             aria-label="Remover variável"
             onClick={() => onChange(rows.filter((_, j) => j !== i))}
-            className="col-start-3 row-start-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line text-fg3 hover:bg-raised hover:text-fg"
+            className="col-start-3 row-start-1 flex size-10 shrink-0 items-center justify-center rounded-field text-fg3 hover:bg-raised hover:text-fg"
           >
             <Minus size={16} strokeWidth={1.5} />
           </button>

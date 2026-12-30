@@ -1,84 +1,63 @@
-import { Anchor } from "lucide-react";
 import { useState } from "react";
+import { motion } from "motion/react";
 import { Navigate, useNavigate } from "react-router";
-import { Button, ErrorNote, Field, Input, Skeleton } from "../components/ui";
+import { Logo } from "../components/Logo";
+import { Button, ErrorNote, Field, Input, PasswordInput, Skeleton } from "../components/ui";
 import { api } from "../lib/api";
 import { useAction, useApi } from "../lib/hooks";
 
-/** Entrada no painel. No primeiro acesso, cria o administrador. */
 export function Login() {
   const nav = useNavigate();
   const state = useApi(api.authState, []);
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
-  const [repeat, setRepeat] = useState("");
-  const [token, setToken] = useState("");
-  const { busy, error, setError, run } = useAction();
+  const { busy, error, run } = useAction();
 
-  if (state.data?.user) return <Navigate to="/projects" replace />;
-  const setup = !!state.data?.setup_required;
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (setup && password !== repeat) return setError("As senhas não são iguais");
-    if (await run("login", () => (setup ? api.setup(user.trim(), password, token.trim()) : api.login(user.trim(), password)))) {
-      nav("/projects", { replace: true });
-    }
-  };
+  if (state.data?.user) return <Navigate to="/" replace />;
+  if (state.data?.setup_required) return <Navigate to="/setup" replace />;
 
   return (
-    <div className="flex min-h-full items-center justify-center px-4 py-8">
-      <form onSubmit={submit} className="enter w-full max-w-sm">
-        <div className="mb-8 flex items-center gap-2">
-          <Anchor size={20} strokeWidth={1.75} />
-          <span className="text-lg font-semibold">RustBerth</span>
+    <div className="flex min-h-full flex-col items-center justify-center bg-side px-4 py-10">
+      <motion.form
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (await run("login", () => api.login(user.trim(), password))) nav("/", { replace: true });
+        }}
+        className="w-full max-w-[400px]"
+      >
+        <div className="mb-7 flex flex-col items-center text-center">
+          <Logo size={52} />
+          <h1 className="mt-5 text-[22px] font-semibold tracking-[-0.02em]">Entrar no RustBerth</h1>
         </div>
-        {state.error ? (
-          <ErrorNote>Não consegui falar com o servidor: {state.error}</ErrorNote>
-        ) : !state.data ? (
-          <Skeleton className="h-64" />
-        ) : (
-          <>
-            <h1 className="text-2xl font-semibold tracking-[-0.02em]">{setup ? "Criar administrador" : "Entrar no painel"}</h1>
-            {setup && <p className="mt-2 text-sm text-fg2">Primeiro acesso a este servidor. Escolha o usuário e a senha que você vai usar daqui em diante.</p>}
-            <div className="mt-8 space-y-4">
-              <Field label="Usuário">
-                <Input autoFocus autoComplete="username" autoCapitalize="none" value={user} onChange={(e) => setUser(e.target.value)} />
-              </Field>
-              <Field label="Senha" hint={setup ? "Pelo menos 10 caracteres" : undefined}>
-                <Input type="password" autoComplete={setup ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} />
-              </Field>
-              {setup && (
-                <>
-                  <Field label="Repita a senha">
-                    <Input type="password" autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
-                  </Field>
-                  <Field
-                    label="Token da instalação"
-                    hint={
-                      <>
-                        Prova que você tem acesso ao servidor. É o <code className="font-mono">admin_token</code> do arquivo{" "}
-                        <code className="font-mono">/etc/rustberth/rustberth.toml</code> (Linux) ou <code className="font-mono">C:\ProgramData\RustBerth\rustberth.toml</code> (Windows)
-                      </>
-                    }
-                  >
-                    <Input mono type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
-                  </Field>
-                </>
-              )}
-              {error && <ErrorNote>{error}</ErrorNote>}
-              <Button type="submit" variant="primary" size="lg" className="w-full" disabled={!!busy || !user.trim() || !password || (setup && (!token || !repeat))}>
-                {busy ? "Verificando" : setup ? "Criar e entrar" : "Entrar"}
-              </Button>
-              {!setup && (
-                <p className="text-xs text-fg3">
-                  Esqueceu a senha? No servidor, rode <code className="font-mono text-fg2">rustberth user {user.trim() || "usuario"}</code>
-                </p>
-              )}
-            </div>
-          </>
-        )}
-      </form>
+        <div className="rounded-[18px] bg-frame p-1 ring-1 ring-line ring-inset">
+          <div className="space-y-5 rounded-box bg-surface p-6 ring-1 ring-line max-sm:p-5">
+            {state.error ? (
+              <ErrorNote>Não consegui falar com o servidor: {state.error}</ErrorNote>
+            ) : !state.data ? (
+              <Skeleton className="h-52" />
+            ) : (
+              <>
+                <Field label="Usuário">
+                  <Input autoFocus autoComplete="username" autoCapitalize="none" value={user} onChange={(e) => setUser(e.target.value)} />
+                </Field>
+                <Field label="Senha">
+                  <PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                </Field>
+                {error && <ErrorNote>{error}</ErrorNote>}
+                <Button type="submit" variant="primary" size="lg" className="w-full" disabled={!!busy || !user.trim() || !password}>
+                  {busy ? "Entrando" : "Entrar"}
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+        <p className="mt-5 text-center text-[13px] text-fg3">
+          Esqueceu a senha? No servidor, rode <code className="font-mono text-fg2">rustberth user {user.trim() || "usuario"}</code>
+        </p>
+      </motion.form>
     </div>
   );
 }

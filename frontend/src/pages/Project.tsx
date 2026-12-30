@@ -1,7 +1,7 @@
 import { ExternalLink, FolderOpen, GitBranch, Play, RefreshCw, RotateCcw, Square } from "lucide-react";
 import { Link, Outlet, useNavigate, useOutletContext, useParams } from "react-router";
 import { FrameworkMark } from "../components/FrameworkMark";
-import { Berth, Button, Card, ConfirmButton, ErrorNote, Skeleton, StatusDot, StatusLabel, Tabs } from "../components/ui";
+import { Berth, Button, ConfirmButton, ErrorNote, Section, Skeleton, StatusDot, StatusLabel, Tabs } from "../components/ui";
 import { api, type Deployment, type Preview, type Project, type RuntimeStatus, type UsageMap } from "../lib/api";
 import { ago, dateTime, deployTitle, duration, inProgress, repoLabel, shortSha, usageText } from "../lib/format";
 import { useAction, useApi } from "../lib/hooks";
@@ -59,7 +59,7 @@ export function ProjectLayout() {
         <div className="flex min-w-0 items-center gap-4">
           <FrameworkMark id={p.framework} size={40} />
           <div className="min-w-0">
-            <h1 className="truncate text-2xl font-semibold tracking-[-0.02em]">{p.name}</h1>
+            <h1 className="truncate text-[22px] leading-7 font-semibold tracking-[-0.02em]">{p.name}</h1>
             <p className="mt-0.5 flex items-center gap-2 text-[13px] text-fg2">
               {driverLabel[p.driver]}
               <Berth port={p.internal_port} />
@@ -128,18 +128,20 @@ export function ProjectOverview() {
   const building = latest && inProgress(latest.status) ? latest : null;
 
   return (
-    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_380px]">
-      <Card>
-        <div className="flex items-center justify-between border-b border-line px-6 py-4">
-          <h2 className="font-medium">Deploy de produção</h2>
-          {active && (
-            <Link to={`/deployments/${active.id}`} className="text-[13px] text-fg2 hover:text-fg">
+    <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1fr_380px]">
+      <Section
+        title="Produção"
+        flush
+        action={
+          active && (
+            <Link to={`/deployments/${active.id}`} className="text-[13px] font-medium text-fg2 hover:text-fg">
               Ver build
             </Link>
-          )}
-        </div>
+          )
+        }
+      >
         {active ? (
-          <dl className="grid grid-cols-2 gap-x-8 gap-y-6 px-6 py-6 max-sm:grid-cols-1">
+          <dl className="grid grid-cols-2 gap-x-8 gap-y-6 p-5 max-sm:grid-cols-1 max-sm:p-4">
             <Item label="Status">
               <StatusLabel status={active.status === "superseded" ? "ready" : active.status} />
             </Item>
@@ -175,20 +177,19 @@ export function ProjectOverview() {
             </Item>
           </dl>
         ) : (
-          <p className="px-6 py-8 text-sm text-fg2">{building ? "O primeiro deploy está em andamento" : "Nenhum deploy no ar ainda. Clique em Deploy para publicar."}</p>
+          <p className="px-5 py-8 text-sm text-fg2">{building ? "O primeiro deploy está em andamento" : "Nenhum deploy no ar ainda. Clique em Deploy para publicar."}</p>
         )}
         {building && (
-          <Link to={`/deployments/${building.id}`} className="flex items-center gap-3 border-t border-line px-6 py-4 text-sm hover:bg-raised/50">
+          <Link to={`/deployments/${building.id}`} className="flex items-center gap-3 border-t border-line px-5 py-4 text-sm hover:bg-raised/50">
             <StatusDot status={building.status} />
             <span>Deploy em andamento</span>
             <span className="truncate text-fg3">{deployTitle(building)}</span>
           </Link>
         )}
-      </Card>
+      </Section>
 
       <div className="space-y-6">
-        <Card className="px-6 py-5">
-          <h2 className="mb-4 font-medium">Origem</h2>
+        <Section title="Origem">
           <div className="space-y-3 text-[13px]">
             {p.source_type === "local" ? (
               <p className="flex items-center gap-2 font-mono break-all">
@@ -213,19 +214,21 @@ export function ProjectOverview() {
               </p>
             )}
           </div>
-        </Card>
+        </Section>
 
         {previews.length > 0 && (
-          <Card>
-            <div className="flex items-center justify-between px-6 pt-5 pb-3">
-              <h2 className="font-medium">Previews</h2>
-              <Link to="previews" className="text-[13px] text-fg2 hover:text-fg">
+          <Section
+            title="Previews"
+            flush
+            action={
+              <Link to="previews" className="text-[13px] font-medium text-fg2 hover:text-fg">
                 Todos
               </Link>
-            </div>
-            <ul className="pb-2">
+            }
+          >
+            <ul className="divide-y divide-line">
               {previews.slice(0, 5).map((v) => (
-                <li key={v.id} className="flex h-11 items-center gap-3 px-6 text-[13px]">
+                <li key={v.id} className="flex h-11 items-center gap-3 px-4 text-[13px]">
                   <StatusDot status={deployments.find((d) => d.preview_id === v.id)?.status} />
                   <span className="truncate font-mono">{v.branch}</span>
                   {v.hostname && (
@@ -236,20 +239,22 @@ export function ProjectOverview() {
                 </li>
               ))}
             </ul>
-          </Card>
+          </Section>
         )}
 
-        <Card>
-          <div className="flex items-center justify-between px-6 pt-5 pb-3">
-            <h2 className="font-medium">Últimos deploys</h2>
-            <Link to="deployments" className="text-[13px] text-fg2 hover:text-fg">
+        <Section
+          title="Últimos deploys"
+          flush
+          action={
+            <Link to="deployments" className="text-[13px] font-medium text-fg2 hover:text-fg">
               Todos
             </Link>
-          </div>
-          <ul className="pb-2">
+          }
+        >
+          <ul className="divide-y divide-line">
             {deployments.slice(0, 5).map((d) => (
               <li key={d.id}>
-                <Link to={`/deployments/${d.id}`} className="flex h-11 items-center gap-3 px-6 text-[13px] hover:bg-raised/50">
+                <Link to={`/deployments/${d.id}`} className="flex h-11 items-center gap-3 px-4 text-[13px] hover:bg-raised/50">
                   <StatusDot status={d.status} />
                   <span className="truncate">{deployTitle(d)}</span>
                   {d.environment === "preview" && <span className="shrink-0 text-fg3">preview</span>}
@@ -257,9 +262,9 @@ export function ProjectOverview() {
                 </Link>
               </li>
             ))}
-            {deployments.length === 0 && <li className="px-6 py-3 text-[13px] text-fg3">Nenhum ainda</li>}
+            {deployments.length === 0 && <li className="px-4 py-3 text-[13px] text-fg3">Nenhum ainda</li>}
           </ul>
-        </Card>
+        </Section>
       </div>
     </div>
   );

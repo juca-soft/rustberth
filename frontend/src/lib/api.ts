@@ -168,9 +168,68 @@ export interface GithubStatus {
 }
 
 export interface ServerSettings {
+  server_name: string;
   public_url: string | null;
   preview_domain: string | null;
   log_retention_days: number;
+  update_check: boolean;
+  auto_update: boolean;
+  /** Hora local do servidor, de 0 a 23. */
+  auto_update_hour: number;
+}
+
+export interface CloudflareStatus {
+  connected: boolean;
+  account_id: string | null;
+  tunnel_id: string | null;
+  /** Veio do rustberth.toml, não do painel. */
+  from_file: boolean;
+}
+
+export interface CloudflareAccount {
+  id: string;
+  name: string;
+  tunnels: { id: string; name: string; status: string; remote: boolean }[];
+}
+
+export interface Metrics {
+  hostname: string;
+  cores: number;
+  cpu: number;
+  mem_used: number;
+  mem_total: number;
+  disk_used: number;
+  disk_total: number;
+  uptime: number;
+  history: { t: number; cpu: number; mem: number }[];
+}
+
+export interface UpdateStatus {
+  current: string;
+  latest: { version: string; notes: string; url: string; published_at: string | null } | null;
+  available: boolean;
+  checked_at: string | null;
+  error: string | null;
+  can_install: boolean;
+  /** Por que o painel não instala sozinho, e o que fazer. */
+  manual: string | null;
+  /** A versão anterior volta sozinha se a nova não responder. */
+  can_roll_back: boolean;
+  last: {
+    op: "update" | "uninstall";
+    step: "downloading" | "installing" | "checking" | "done" | "rolled_back" | "failed";
+    version: string | null;
+    error: string | null;
+    at: string;
+  } | null;
+}
+
+/** O que fica no servidor depois da remoção. */
+export interface Keep {
+  projects: boolean;
+  config: boolean;
+  logs: boolean;
+  tools: boolean;
 }
 
 export interface Toolchain {
@@ -188,6 +247,9 @@ export interface Toolchain {
 export interface AuthState {
   user: string | null;
   setup_required: boolean;
+  /** O assistente do primeiro acesso já terminou. */
+  onboarded: boolean;
+  server_name: string | null;
 }
 
 export interface Preset {
@@ -266,7 +328,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (r.status === 401) {
-    if (!location.pathname.startsWith("/login")) location.assign("/login");
+    if (!/^\/(login|setup)/.test(location.pathname)) location.assign("/login");
     throw new ApiError("Sessão expirada", 401);
   }
   if (!r.ok) {
@@ -321,7 +383,17 @@ export const api = {
   connectGithub: (org: string) => req<{ action: string; manifest: string }>("POST", "/github/connect", { org: org || null }),
   disconnectGithub: () => req<{ warnings: string[] }>("DELETE", "/github"),
   settings: () => req<ServerSettings>("GET", "/settings"),
-  saveSettings: (s: ServerSettings) => req<ServerSettings>("PUT", "/settings", s),
+  saveSettings: (s: Partial<ServerSettings>) => req<ServerSettings>("PUT", "/settings", s),
+  finishOnboarding: () => req<void>("POST", "/onboarding/finish"),
+  metrics: () => req<Metrics>("GET", "/metrics"),
+  cloudflare: () => req<CloudflareStatus>("GET", "/cloudflare"),
+  discoverCloudflare: (api_token: string) => req<CloudflareAccount[]>("POST", "/cloudflare/discover", { api_token }),
+  connectCloudflare: (c: { api_token: string; account_id: string; tunnel_id: string }) => req<void>("PUT", "/cloudflare", c),
+  disconnectCloudflare: () => req<void>("DELETE", "/cloudflare"),
+  update: () => req<UpdateStatus>("GET", "/update"),
+  checkUpdate: () => req<UpdateStatus>("POST", "/update/check"),
+  installUpdate: () => req<void>("POST", "/update"),
+  uninstall: (password: string, confirm: string, keep: Keep) => req<void>("POST", "/system/uninstall", { password, confirm, keep }),
   toolchains: () => req<Toolchain[]>("GET", "/toolchains"),
   installToolchain: (id: string, version?: string) => req<void>("POST", `/toolchains/${id}`, { version: version ?? null }),
   frameworks: () => req<Preset[]>("GET", "/frameworks"),

@@ -46,6 +46,15 @@ export function GithubSettings() {
 }
 
 function Connect({ s }: { s: GithubStatus }) {
+  return (
+    <Section title="Conectar GitHub" description="O GitHub cria um App só deste servidor, e você escolhe quais repositórios ele enxerga.">
+      <GithubConnectForm s={s} />
+    </Section>
+  );
+}
+
+/** Também usado no assistente do primeiro acesso, que já perguntou o endereço público. */
+export function GithubConnectForm({ s, setup }: { s: GithubStatus; setup?: boolean }) {
   const [org, setOrg] = useState("");
   const { busy, error, run } = useAction();
 
@@ -66,7 +75,6 @@ function Connect({ s }: { s: GithubStatus }) {
     });
 
   return (
-    <Section title="Conectar GitHub" description="O GitHub cria um App só deste servidor, e você escolhe quais repositórios ele enxerga.">
       <div className="space-y-6 text-sm">
         <div>
           <p className="mb-2 font-medium">O que o App pode fazer</p>
@@ -81,7 +89,7 @@ function Connect({ s }: { s: GithubStatus }) {
         </div>
         {!s.public_url && (
           <Note>
-            Sem o <Link to="/settings" className="text-accent hover:underline">endereço público do painel</Link>, o GitHub não consegue avisar dos pushes e o deploy automático não funciona. Preencha antes de conectar: depois, é preciso desconectar e conectar de novo.
+            Sem o {setup ? "endereço público do painel" : <Link to="/settings" className="text-accent hover:underline">endereço público do painel</Link>}, o GitHub não consegue avisar dos pushes e o deploy automático não funciona. {setup ? "Se já tiver um, volte ao passo Servidor e preencha antes de conectar." : "Preencha antes de conectar: depois, é preciso desconectar e conectar de novo."}
           </Note>
         )}
         {s.fixed_token && <Note>Hoje os repositórios vêm do token gravado no rustberth.toml. O App passa a valer no lugar dele.</Note>}
@@ -93,7 +101,6 @@ function Connect({ s }: { s: GithubStatus }) {
           {busy ? "Abrindo o GitHub" : "Continuar no GitHub"}
         </Button>
       </div>
-    </Section>
   );
 }
 

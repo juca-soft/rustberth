@@ -57,7 +57,7 @@ export function LogView({ path, height = "h-[480px]", empty = "Aguardando logs",
           const el = e.currentTarget;
           setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
         }}
-        className={cx("scroll-thin overflow-auto rounded-xl border border-line bg-surface py-3 font-mono text-[12.5px] leading-5", height)}
+        className={cx("scroll-thin overflow-auto rounded-box border border-line bg-side py-3 font-mono text-[12.5px] leading-5", height)}
       >
         {shown.length === 0 ? (
           <p className="px-4 text-fg3">{lines.length ? `Nenhuma linha com "${filter.trim()}"` : empty}</p>
@@ -85,7 +85,7 @@ export function LogView({ path, height = "h-[480px]", empty = "Aguardando logs",
       {!follow && (
         <button
           onClick={() => setFollow(true)}
-          className="absolute right-4 bottom-4 inline-flex h-8 items-center gap-2 rounded-md border border-line bg-raised px-3 text-[13px] text-fg hover:bg-hover"
+          className="absolute right-4 bottom-4 inline-flex h-8 items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-[13px] font-medium text-fg shadow-sm hover:bg-raised"
         >
           <ArrowDown size={14} strokeWidth={1.5} />
           Ir para o fim

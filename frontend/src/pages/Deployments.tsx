@@ -1,10 +1,10 @@
-import { ArrowUpRight, ExternalLink, FolderOpen, GitBranch, RotateCcw, Search, Undo2, X } from "lucide-react";
+import { ArrowUpRight, ExternalLink, FolderOpen, GitBranch, RotateCcw, Undo2, X } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { DeploymentList } from "../components/DeploymentList";
 import { DeploySteps } from "../components/DeploySteps";
 import { LogView } from "../components/LogView";
-import { Button, Card, ConfirmButton, ErrorNote, PageTitle, Skeleton, StatusLabel } from "../components/ui";
+import { Button, Card, ConfirmButton, ErrorNote, PageTitle, SearchInput, Skeleton, StatusLabel } from "../components/ui";
 import { api } from "../lib/api";
 import { ago, canCancel, canPromote, canRollback, dateTime, deployTitle, duration, inProgress, isLive, repoLabel, shortSha, triggerLabel } from "../lib/format";
 import { useAction, useApi } from "../lib/hooks";
@@ -46,7 +46,7 @@ export function DeploymentPage() {
               {p.name}
             </Link>
           )}
-          <h1 className="mt-1 text-2xl font-semibold tracking-[-0.02em] break-words">{deployTitle(d)}</h1>
+          <h1 className="mt-1 text-[22px] leading-7 font-semibold tracking-[-0.02em] break-words">{deployTitle(d)}</h1>
           <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-fg2">
             <StatusLabel status={d.status} />
             <span className="text-fg">{d.environment === "preview" ? "Preview" : "Produção"}</span>
@@ -161,10 +161,5 @@ export function RollbackEffect({ title }: { title: string }) {
 }
 
 export function SearchBox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <label className="flex h-9 w-64 items-center gap-2 rounded-md border border-line bg-surface px-3 text-fg3 focus-within:border-line-strong max-sm:w-full">
-      <Search size={16} strokeWidth={1.5} />
-      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder="Buscar no log" className="min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-fg3" />
-    </label>
-  );
+  return <SearchInput placeholder="Buscar no log" value={value} onChange={onChange} className="w-64 max-sm:w-full" />;
 }

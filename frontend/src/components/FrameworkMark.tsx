@@ -37,8 +37,8 @@ export function FrameworkMark({ id, size = 32, className }: { id: string | null 
       aria-hidden
       style={{ width: size, height: size }}
       className={cx(
-        "inline-flex shrink-0 items-center justify-center rounded-md border border-line bg-raised font-mono text-fg2",
-        size === 24 ? "text-[10px]" : size === 32 ? "text-[11px]" : "text-xs",
+        "inline-flex shrink-0 items-center justify-center border border-line bg-raised font-mono font-medium text-fg2",
+        size === 24 ? "rounded-[7px] text-[10px]" : size === 32 ? "rounded-[9px] text-[11px]" : "rounded-[11px] text-xs",
         className,
       )}
     >

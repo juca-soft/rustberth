@@ -154,11 +154,11 @@ export function Configure() {
   const missingPort = driver === "container" && !port;
 
   return (
-    <div className="enter mx-auto max-w-2xl">
+    <div className="mx-auto max-w-2xl">
       <Card className="p-8 max-sm:p-5">
-        <h1 className="text-2xl font-semibold tracking-[-0.02em]">Novo projeto</h1>
+        <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.02em]">Novo projeto</h1>
 
-        <div className="mt-6 rounded-lg bg-raised px-4 py-3">
+        <div className="mt-6 rounded-inner bg-raised px-4 py-3">
           <p className="text-xs text-fg3">{source === "local" ? "Pasta deste servidor" : source === "github" ? "Importando do GitHub" : "Importando repositório Git"}</p>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             {source === "local" ? (
@@ -217,7 +217,7 @@ export function Configure() {
                 <button
                   type="button"
                   onClick={() => setPickRoot(true)}
-                  className="flex h-9 w-full items-center gap-2 rounded-md border border-line bg-surface px-3 text-left font-mono text-[13px] hover:border-line-strong"
+                  className="flex h-10 w-full items-center gap-2 rounded-field border border-line-strong/70 bg-surface px-3 text-left font-mono text-[13px] hover:border-accent"
                 >
                   <Folder size={16} strokeWidth={1.5} className="shrink-0 text-fg3" />
                   <span className="truncate">./{root}</span>
@@ -248,8 +248,8 @@ export function Configure() {
                 <legend className="mb-2 text-[13px] text-fg2">Como roda</legend>
                 <div className="space-y-2">
                   {modes.map((m) => (
-                    <label key={m} className={cx("flex cursor-pointer items-start gap-3 rounded-md border px-4 py-3 text-sm", mode === m ? "border-line-strong bg-raised" : "border-line hover:bg-raised/50")}>
-                      <input type="radio" name="mode" checked={mode === m} onChange={() => setPicked(m)} className="mt-0.5 size-4 accent-[var(--c-fg)]" />
+                    <label key={m} className={cx("flex cursor-pointer items-start gap-3 rounded-inner border px-4 py-3 text-sm", mode === m ? "border-accent bg-soft" : "border-line hover:bg-raised/50")}>
+                      <input type="radio" name="mode" checked={mode === m} onChange={() => setPicked(m)} className="mt-0.5 size-4 accent-[var(--c-primary)]" />
                       <span>
                         {MODE[m].label}
                         {m === suggested && <span className="ml-2 text-xs text-fg3">sugerido</span>}
@@ -408,7 +408,7 @@ function RootPicker({ info, title, local, value, onClose, onPick }: { info: Insp
                 className={cx("flex h-12 cursor-pointer items-center gap-3 border-b border-line pr-6 text-sm hover:bg-raised/60", sel === d.path && "bg-raised")}
                 style={{ paddingLeft: 24 + depth * 20 }}
               >
-                <input type="radio" name="root" checked={sel === d.path} onChange={() => setSel(d.path)} className="size-4 accent-[var(--c-fg)]" />
+                <input type="radio" name="root" checked={sel === d.path} onChange={() => setSel(d.path)} className="size-4 accent-[var(--c-primary)]" />
                 <span className={cx("truncate", sel === d.path ? "font-medium text-fg" : "text-fg2")}>{label}</span>
                 {d.detection && (
                   <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-fg3">

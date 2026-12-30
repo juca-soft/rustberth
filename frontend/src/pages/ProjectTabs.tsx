@@ -62,7 +62,7 @@ export function ProjectLogs() {
       </div>
       {error && <ErrorNote>{error}</ErrorNote>}
       {query.trim() ? (
-        <ul className={cx("scroll-thin overflow-auto rounded-xl border border-line bg-surface py-3 font-mono text-[12.5px] leading-5", height)}>
+        <ul className={cx("scroll-thin overflow-auto rounded-box border border-line bg-side py-3 font-mono text-[12.5px] leading-5", height)}>
           {found?.map((m) => (
             <li key={`${m.file}:${m.line}`} className="px-4 break-all whitespace-pre-wrap text-fg2 hover:bg-raised/50">
               {stripAnsi(m.text)}

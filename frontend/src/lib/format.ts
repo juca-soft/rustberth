@@ -97,3 +97,23 @@ export const isLive = (d: Deployment) => d.status === "ready";
 export const canCancel = (d: Deployment) => d.status === "queued" || d.status === "fetching" || d.status === "building";
 export const canRollback = (d: Deployment) => d.environment === "production" && d.status === "superseded" && !!d.release_path;
 export const canPromote = (d: Deployment) => d.environment === "preview" && !!d.commit_sha && (d.status === "ready" || d.status === "superseded");
+
+/** "3,2 GB" a partir de bytes. */
+export function bytes(n: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) {
+    n /= 1024;
+    i++;
+  }
+  return `${n.toLocaleString("pt-BR", { maximumFractionDigits: n < 100 && i > 2 ? 1 : 0 })} ${units[i]}`;
+}
+
+/** Tempo ligado: "12 dias", "3 h 20 min". */
+export function uptime(s: number): string {
+  const d = Math.floor(s / 86400);
+  if (d >= 1) return d === 1 ? "1 dia" : `${d} dias`;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? `${h} h ${m} min` : `${m} min`;
+}

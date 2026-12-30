@@ -1,144 +1,249 @@
-import { Anchor, Boxes, LogOut, Moon, Rocket, Search, Settings, Sun } from "lucide-react";
+import { ArrowUpCircle, Boxes, ChevronsUpDown, LayoutDashboard, LogOut, Moon, PanelLeft, Plus, Rocket, Search, Settings, Sun, UserRound } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { toast } from "sonner";
 import { api } from "../lib/api";
 import { useApi, useTheme } from "../lib/hooks";
-import { cx, ErrorNote, Kbd } from "./ui";
+import { ServerContext } from "../lib/server";
+import { CommandPalette } from "./CommandPalette";
+import { Logo } from "./Logo";
+import { cx, ErrorNote, Kbd, Tooltip } from "./ui";
+import { UpdateProgress } from "./UpdateProgress";
 
 const NAV = [
+  { to: "/", label: "Visão geral", icon: LayoutDashboard },
   { to: "/projects", label: "Projetos", icon: Boxes },
   { to: "/deployments", label: "Deploys", icon: Rocket },
   { to: "/settings", label: "Configurações", icon: Settings },
 ];
 
-const TITLES: [RegExp, string][] = [
-  [/^\/projects\/?$/, "Projetos"],
-  [/^\/new/, "Novo projeto"],
-  [/^\/projects\/[^/]+/, "Projeto"],
-  [/^\/deployments\/[^/]+/, "Deploy"],
-  [/^\/deployments/, "Deploys"],
-  [/^\/settings/, "Configurações"],
-];
+const COLLAPSED = "rustberth.sidebar";
+const readCollapsed = () => {
+  try {
+    return localStorage.getItem(COLLAPSED) === "1";
+  } catch {
+    return false;
+  }
+};
 
 export function Shell() {
   const loc = useLocation();
   const nav = useNavigate();
   const [theme, setTheme] = useTheme();
   const auth = useApi(api.authState, []);
-  const [version, setVersion] = useState("");
-  const find = useRef<HTMLInputElement>(null);
+  const logged = !!auth.data?.user;
+  const update = useApi(() => (logged ? api.update() : Promise.resolve(null)), [logged], 60_000);
+  const [palette, setPalette] = useState(false);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [installing, setInstalling] = useState(false);
+  const loaded = useRef<string | null>(null);
+
+  // o servidor se atualizou sozinho com esta página aberta
+  const current = update.data?.current;
+  useEffect(() => {
+    if (!current) return;
+    if (loaded.current && loaded.current !== current && !installing) {
+      toast.info(`O RustBerth foi atualizado para ${current}`, { duration: Infinity, action: { label: "Recarregar", onClick: () => location.reload() } });
+    }
+    loaded.current ??= current;
+  }, [current, installing]);
 
   useEffect(() => {
-    api.health().then((h) => setVersion(h.version)).catch(() => {});
-  }, []);
-  // "F" foca a busca, como no painel de referência
-  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement)?.closest("input, textarea, select");
-      if (!typing && e.key.toLowerCase() === "f" && !e.metaKey && !e.ctrlKey) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        find.current?.focus();
+        setPalette((o) => !o);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  if (auth.error && !auth.data) return <div className="p-8"><ErrorNote>Não consegui falar com o servidor: {auth.error}</ErrorNote></div>;
+  const collapse = () => {
+    setCollapsed(!collapsed);
+    try {
+      localStorage.setItem(COLLAPSED, collapsed ? "0" : "1");
+    } catch {
+      /* sem storage: vale só nesta visita */
+    }
+  };
+
+  if (auth.error && !auth.data) return <div className="mx-auto max-w-lg p-8"><ErrorNote>Não consegui falar com o servidor: {auth.error}</ErrorNote></div>;
   if (!auth.data) return null;
+  if (auth.data.setup_required) return <Navigate to="/setup" replace />;
   if (!auth.data.user) return <Navigate to="/login" replace />;
-  const title = TITLES.find(([re]) => re.test(loc.pathname))?.[1] ?? "";
+  if (!auth.data.onboarded) return <Navigate to="/setup" replace />;
+
+  const user = auth.data.user;
+  const name = auth.data.server_name ?? "RustBerth";
+  const isActive = (to: string) => (to === "/" ? loc.pathname === "/" : loc.pathname.startsWith(to) || (to === "/projects" && loc.pathname.startsWith("/new")));
+  const available = update.data?.available ? update.data.latest : null;
+  // troca de página, não de aba
+  const page = loc.pathname.split("/").slice(1, 3).join("/");
+
+  const menu = (
+    <DropdownMenu.Portal>
+      <DropdownMenu.Content align="start" side="top" sideOffset={8} collisionPadding={12} className="pop z-50 min-w-56 rounded-box bg-surface p-1.5 text-sm shadow-pop">
+        <DropdownMenu.Label className="px-3 py-2">
+          <span className="block font-medium">{user}</span>
+          <span className="block text-xs text-fg3">
+            {name}
+            {current && `, versão ${current}`}
+          </span>
+        </DropdownMenu.Label>
+        <DropdownMenu.Separator className="mx-1.5 my-1 h-px bg-line" />
+        {[
+          { label: "Conta e senha", icon: UserRound, run: () => nav("/settings/account") },
+          { label: theme === "dark" ? "Tema claro" : "Tema escuro", icon: theme === "dark" ? Sun : Moon, run: () => setTheme(theme === "dark" ? "light" : "dark") },
+          { label: "Sair", icon: LogOut, run: () => api.logout().finally(() => nav("/login")) },
+        ].map(({ label, icon: Icon, run }) => (
+          <DropdownMenu.Item key={label} onSelect={run} className="flex h-9 cursor-pointer items-center gap-3 rounded-lg px-3 text-fg2 outline-none data-highlighted:bg-raised data-highlighted:text-fg">
+            <Icon size={16} strokeWidth={1.75} />
+            {label}
+          </DropdownMenu.Item>
+        ))}
+      </DropdownMenu.Content>
+    </DropdownMenu.Portal>
+  );
 
   return (
-    <div className="flex h-full">
-      <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-bg max-md:hidden">
-        <div className="flex h-14 items-center gap-2 px-4">
-          <Anchor size={18} strokeWidth={1.75} className="text-fg" />
-          <span className="text-[15px] font-semibold">RustBerth</span>
-        </div>
-
-        <form
-          className="px-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const q = find.current?.value.trim() ?? "";
-            nav(`/projects${q ? `?q=${encodeURIComponent(q)}` : ""}`);
-          }}
-        >
-          <label className="flex h-9 items-center gap-2 rounded-md border border-line bg-surface px-3 text-fg3 focus-within:border-line-strong">
-            <Search size={16} strokeWidth={1.5} />
-            <input ref={find} placeholder="Buscar" className="min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-fg3" />
-            <Kbd>F</Kbd>
-          </label>
-        </form>
-
-        <nav className="mt-4 space-y-0.5 px-3">
-          {NAV.map(({ to, label, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              className={({ isActive }) =>
-                cx(
-                  "flex h-9 items-center gap-3 rounded-md px-3 text-sm transition-colors duration-150",
-                  isActive || (to === "/projects" && loc.pathname.startsWith("/new"))
-                    ? "bg-raised text-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
-                    : "text-fg2 hover:bg-raised/60 hover:text-fg",
-                )
-              }
-            >
-              <Icon size={16} strokeWidth={1.5} />
-              {label}
-            </NavLink>
-          ))}
-        </nav>
-
-        <div className="mt-auto space-y-1 border-t border-line p-3">
-          <button
-            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            className="flex h-9 w-full items-center gap-3 rounded-md px-3 text-sm text-fg2 hover:bg-raised/60 hover:text-fg"
-          >
-            {theme === "dark" ? <Sun size={16} strokeWidth={1.5} /> : <Moon size={16} strokeWidth={1.5} />}
-            {theme === "dark" ? "Tema claro" : "Tema escuro"}
-          </button>
-          <button
-            onClick={() => api.logout().finally(() => nav("/login"))}
-            className="flex h-9 w-full items-center gap-3 rounded-md px-3 text-sm text-fg2 hover:bg-raised/60 hover:text-fg"
-          >
-            <LogOut size={16} strokeWidth={1.5} />
-            Sair
-          </button>
-          <p className="flex justify-between gap-2 px-3 pt-2 text-[11px] text-fg3">
-            <span className="truncate">{auth.data.user}</span>
-            {version && <span className="font-mono">v{version}</span>}
-          </p>
-        </div>
-      </aside>
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-line px-8 max-md:px-4">
-          <div className="flex items-center gap-3">
-            <Anchor size={18} strokeWidth={1.75} className="md:hidden" />
-            <span className="text-sm font-medium">{title}</span>
+    <ServerContext value={{ auth: auth.data, reloadAuth: auth.reload, update: update.data, setUpdate: update.setData, installUpdate: () => setInstalling(true) }}>
+      <div className="flex h-full">
+        <motion.aside initial={false} animate={{ width: collapsed ? 68 : 248 }} transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }} className="flex shrink-0 flex-col overflow-hidden border-r border-line bg-side max-md:hidden">
+          <div className={cx("flex h-16 shrink-0 items-center gap-2.5", collapsed ? "justify-center" : "pr-3 pl-4")}>
+            {collapsed ? (
+              <Tooltip text="Abrir menu">
+                <button aria-label="Abrir menu" onClick={collapse} className="group relative flex size-10 items-center justify-center rounded-xl hover:bg-raised">
+                  <Logo size={28} className="group-hover:opacity-0" />
+                  <PanelLeft size={18} strokeWidth={1.75} className="absolute text-fg2 opacity-0 group-hover:opacity-100" />
+                </button>
+              </Tooltip>
+            ) : (
+              <>
+                <Logo size={28} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px] leading-5 font-semibold tracking-[-0.01em]">RustBerth</span>
+                  <span className="block truncate text-xs leading-4 text-fg3">{name}</span>
+                </span>
+                <button aria-label="Recolher menu" onClick={collapse} className="flex size-8 items-center justify-center rounded-lg text-fg3 hover:bg-raised hover:text-fg">
+                  <PanelLeft size={17} strokeWidth={1.75} />
+                </button>
+              </>
+            )}
           </div>
-          <nav className="flex gap-1 md:hidden">
-            {NAV.map(({ to, icon: Icon, label }) => (
-              <NavLink
-                key={to}
-                to={to}
-                aria-label={label}
-                className={({ isActive }) => cx("flex size-10 items-center justify-center rounded-md hover:bg-raised", isActive ? "bg-raised text-fg" : "text-fg2")}
-              >
-                <Icon size={18} strokeWidth={1.5} />
-              </NavLink>
-            ))}
+
+          <div className="space-y-2 px-3">
+            {collapsed ? (
+              <Tooltip text="Buscar">
+                <button aria-label="Buscar" onClick={() => setPalette(true)} className="flex h-10 w-full items-center justify-center rounded-xl text-fg2 hover:bg-raised hover:text-fg">
+                  <Search size={18} strokeWidth={1.75} />
+                </button>
+              </Tooltip>
+            ) : (
+              <button onClick={() => setPalette(true)} className="flex h-9 w-full items-center gap-2.5 rounded-field border border-line bg-surface px-3 text-[13px] text-fg3 hover:border-line-strong">
+                <Search size={15} strokeWidth={1.75} />
+                Buscar
+                <span className="ml-auto flex gap-1">
+                  <Kbd>Ctrl</Kbd>
+                  <Kbd>K</Kbd>
+                </span>
+              </button>
+            )}
+          </div>
+
+          <nav className="mt-3 space-y-0.5 px-3">
+            {NAV.map(({ to, label, icon: Icon }) => {
+              const active = isActive(to);
+              const link = (
+                <NavLink key={to} to={to} aria-label={label} className={cx("relative flex h-10 items-center gap-3 rounded-xl text-sm font-medium transition-colors", collapsed ? "justify-center" : "px-3", active ? "text-fg" : "text-fg2 hover:text-fg")}>
+                  {active && <motion.span layoutId="nav" className="absolute inset-0 rounded-xl bg-raised" transition={{ type: "spring", bounce: 0.12, duration: 0.4 }} />}
+                  <Icon size={18} strokeWidth={1.75} className={cx("relative shrink-0", active && "text-accent")} />
+                  {!collapsed && <span className="relative whitespace-nowrap">{label}</span>}
+                </NavLink>
+              );
+              return collapsed ? (
+                <Tooltip key={to} text={label}>
+                  {link}
+                </Tooltip>
+              ) : (
+                link
+              );
+            })}
           </nav>
-        </header>
-        <main className="scroll-thin min-h-0 flex-1 overflow-auto">
-          <div className="mx-auto w-full max-w-[1400px] px-8 py-8 max-md:px-4 max-md:py-6">
-            <Outlet />
+
+          <div className="mt-auto space-y-2 p-3">
+            <AnimatePresence>
+              {available && !collapsed && loc.pathname !== "/" && (
+                <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="rounded-box bg-soft p-3.5 text-[13px]">
+                  <p className="font-semibold">Versão {available.version} disponível</p>
+                  <NavLink to="/settings/updates" className="mt-1 inline-block font-medium text-accent hover:underline">
+                    Ver o que muda
+                  </NavLink>
+                </motion.div>
+              )}
+              {available && collapsed && (
+                <Tooltip text={`Versão ${available.version} disponível`}>
+                  <NavLink to="/settings/updates" aria-label="Atualização disponível" className="flex h-10 items-center justify-center rounded-xl bg-soft text-accent">
+                    <ArrowUpCircle size={18} strokeWidth={1.75} />
+                  </NavLink>
+                </Tooltip>
+              )}
+            </AnimatePresence>
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger aria-label="Sua conta" className={cx("flex h-12 w-full items-center gap-2.5 rounded-xl text-left hover:bg-raised data-[state=open]:bg-raised", collapsed ? "justify-center" : "px-2")}>
+                <Avatar name={user} />
+                {!collapsed && (
+                  <>
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{user}</span>
+                    <ChevronsUpDown size={15} strokeWidth={1.75} className="shrink-0 text-fg3" />
+                  </>
+                )}
+              </DropdownMenu.Trigger>
+              {menu}
+            </DropdownMenu.Root>
           </div>
-        </main>
+        </motion.aside>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-line px-4 md:hidden">
+            <Logo size={26} />
+            <span className="min-w-0 flex-1 truncate font-semibold">{name}</span>
+            <button aria-label="Buscar" onClick={() => setPalette(true)} className="flex size-10 items-center justify-center rounded-full text-fg2 hover:bg-raised">
+              <Search size={19} strokeWidth={1.75} />
+            </button>
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger aria-label="Sua conta" className="flex size-10 items-center justify-center rounded-full">
+                <Avatar name={user} />
+              </DropdownMenu.Trigger>
+              {menu}
+            </DropdownMenu.Root>
+          </header>
+          <main className="scroll-thin min-h-0 flex-1 overflow-auto">
+            <motion.div key={page} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }} className="mx-auto w-full max-w-[1240px] px-8 py-8 max-md:px-4 max-md:py-6">
+              <Outlet />
+            </motion.div>
+          </main>
+          <nav aria-label="Principal" className="grid shrink-0 grid-cols-5 border-t border-line bg-side pb-[env(safe-area-inset-bottom)] md:hidden">
+            {[...NAV.slice(0, 2), { to: "/new", label: "Novo", icon: Plus }, ...NAV.slice(2)].map(({ to, label, icon: Icon }) => {
+              const active = to === "/new" ? loc.pathname.startsWith("/new") : isActive(to) && !loc.pathname.startsWith("/new");
+              return (
+                <NavLink key={to} to={to} aria-label={label} className={cx("flex h-15 flex-col items-center justify-center gap-1 text-[11px] font-medium", active ? "text-accent" : "text-fg3")}>
+                  <Icon size={20} strokeWidth={1.75} />
+                  {label === "Configurações" ? "Ajustes" : label === "Visão geral" ? "Início" : label}
+                </NavLink>
+              );
+            })}
+          </nav>
+        </div>
       </div>
-    </div>
+      <CommandPalette open={palette} onClose={() => setPalette(false)} theme={theme} setTheme={setTheme} />
+      {installing && update.data && <UpdateProgress from={update.data} onClose={() => { setInstalling(false); update.reload(); }} />}
+    </ServerContext>
   );
+}
+
+function Avatar({ name }: { name: string }) {
+  return <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-soft text-[13px] font-semibold text-accent uppercase">{name[0]}</span>;
 }

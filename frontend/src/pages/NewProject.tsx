@@ -22,14 +22,14 @@ export function NewProject() {
   const filtered = matches.slice(0, all ? undefined : 8);
 
   return (
-    <div className="enter mx-auto max-w-3xl space-y-10">
+    <div className="mx-auto max-w-3xl space-y-10">
       <div>
-        <h1 className="text-[32px] leading-10 font-semibold tracking-[-0.03em]">Novo projeto</h1>
-        <p className="mt-2 text-fg2">Escolha de onde vem o código. O framework é detectado no próximo passo.</p>
+        <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.02em]">Novo projeto</h1>
+        <p className="mt-1 text-sm text-fg2">Escolha de onde vem o código. O framework é detectado no próximo passo.</p>
       </div>
 
       <section className="space-y-4">
-        <h2 className="text-xl font-semibold tracking-[-0.01em]">Importar repositório Git</h2>
+        <h2 className="text-base font-semibold">Importar repositório Git</h2>
         <form
           className="flex gap-2"
           onSubmit={(e) => {
@@ -37,7 +37,7 @@ export function NewProject() {
             if (url.trim()) go({ source: url.includes("github.com") || /^[\w.-]+\/[\w.-]+$/.test(url.trim()) ? "github" : "git", repo: url.trim() });
           }}
         >
-          <label className="flex h-10 flex-1 items-center gap-3 rounded-md border border-line bg-surface px-3 text-fg3 focus-within:border-line-strong">
+          <label className="flex h-11 min-w-0 flex-1 items-center gap-3 rounded-field border border-line-strong/70 bg-surface px-3 text-fg3 focus-within:border-accent">
             <Plus size={16} strokeWidth={1.5} />
             <input
               value={url}
@@ -125,7 +125,7 @@ export function NewProject() {
 
       <section className="space-y-4">
         <div>
-          <h2 className="text-xl font-semibold tracking-[-0.01em]">Usar uma pasta deste servidor</h2>
+          <h2 className="text-base font-semibold">Usar uma pasta deste servidor</h2>
           <p className="mt-1 text-sm text-fg2">Para código que já está na máquina. A cada deploy o RustBerth copia a pasta e faz o build na área dele.</p>
         </div>
         <form
@@ -135,7 +135,7 @@ export function NewProject() {
             if (path.trim()) go({ source: "local", path: path.trim() });
           }}
         >
-          <label className="flex h-10 flex-1 items-center gap-3 rounded-md border border-line bg-surface px-3 text-fg3 focus-within:border-line-strong">
+          <label className="flex h-11 min-w-0 flex-1 items-center gap-3 rounded-field border border-line-strong/70 bg-surface px-3 text-fg3 focus-within:border-accent">
             <FolderOpen size={16} strokeWidth={1.5} />
             <input
               value={path}

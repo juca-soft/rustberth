@@ -26,7 +26,7 @@ export function DeploySteps({ dep }: { dep: Deployment }) {
       : Math.max(0, ORDER.indexOf(dep.status));
 
   return (
-    <ol className="grid grid-cols-4 gap-px overflow-hidden rounded-xl border border-line bg-line max-sm:grid-cols-2">
+    <ol className="grid grid-cols-4 gap-px overflow-hidden rounded-box border border-line bg-line max-sm:grid-cols-2">
       {STEPS.map((s, i) => {
         const n = i + 1;
         const done = n < reached || (n === reached && !failed && dep.status !== "queued" && (dep.status === "ready" || dep.status === "superseded"));

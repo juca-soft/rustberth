@@ -1,49 +1,64 @@
 @import "tailwindcss";
-@import "@fontsource-variable/geist";
+@import "@fontsource-variable/inter";
 @import "@fontsource-variable/geist-mono";
 
-/* Tokens: escuro por padrão (como o painel), claro pelo guia Geist. */
+/*
+  Cor: neutros e um azul só, para ação e foco. Verde, vermelho e âmbar são estados, nunca enfeite.
+  `accent` é o azul de texto, ponto e linha; `primary`, o de fundo de botão.
+*/
 :root,
 :root.dark {
   color-scheme: dark;
-  --c-bg: #0a0a0a;
-  --c-surface: #111111;
-  --c-raised: #1a1a1a;
-  --c-hover: #1f1f1f;
-  --c-line: rgba(237, 237, 237, 0.09);
-  --c-line-strong: rgba(237, 237, 237, 0.16);
-  --c-fg: #ededed;
-  --c-fg2: #a1a1a1;
-  --c-fg3: #8f8f8f;
-  --c-accent: #3291ff;
+  --c-bg: #111113;
+  --c-side: #0c0c0e;
+  --c-frame: #18191b;
+  --c-surface: #131316;
+  --c-raised: #212225;
+  --c-hover: #2a2c30;
+  --c-line: #26282c;
+  --c-line-strong: #3a3d43;
+  --c-fg: #edeef0;
+  --c-fg2: #b0b4ba;
+  --c-fg3: #8b8f98;
+  --c-accent: #8fb2f4;
+  --c-soft: #1a2946;
   --c-ok: #4cc38a;
-  --c-err: #e5484d;
-  --c-warn: #f5a623;
-  --c-primary: #ededed;
-  --c-on-primary: #0a0a0a;
+  --c-err: #f2777b;
+  --c-warn: #f0b04c;
+  --c-primary: #3d70d6;
+  --c-primary-hover: #4a7de2;
+  --c-on-primary: #ffffff;
+  --shadow-pop: 0 16px 40px rgb(0 0 0 / 0.5), 0 0 0 1px var(--c-line);
 }
 
 :root.light {
   color-scheme: light;
-  --c-bg: #fafafa;
+  --c-bg: #ffffff;
+  --c-side: #fafafa;
+  --c-frame: #f5f5f6;
   --c-surface: #ffffff;
-  --c-raised: #f2f2f2;
-  --c-hover: #ebebeb;
-  --c-line: #ebebeb;
-  --c-line-strong: #d4d4d4;
-  --c-fg: #171717;
-  --c-fg2: #4d4d4d;
-  --c-fg3: #737373;
-  --c-accent: #0070f3;
-  --c-ok: #16a34a;
-  --c-err: #dc2626;
-  --c-warn: #b45309;
-  --c-primary: #171717;
+  --c-raised: #f1f1f3;
+  --c-hover: #e8e8eb;
+  --c-line: #e7e7ea;
+  --c-line-strong: #d2d2d7;
+  --c-fg: #18181b;
+  --c-fg2: #4f4f58;
+  --c-fg3: #696972;
+  --c-accent: #2b63cc;
+  --c-soft: #eaf0fc;
+  --c-ok: #16834a;
+  --c-err: #cc2f36;
+  --c-warn: #9a5b00;
+  --c-primary: #2b63cc;
+  --c-primary-hover: #2354b0;
   --c-on-primary: #ffffff;
+  --shadow-pop: 0 16px 40px rgb(24 24 27 / 0.14), 0 0 0 1px var(--c-line);
 }
 
 @theme {
   --color-bg: var(--c-bg);
+  --color-side: var(--c-side);
+  --color-frame: var(--c-frame);
   --color-surface: var(--c-surface);
   --color-raised: var(--c-raised);
   --color-hover: var(--c-hover);
@@ -53,41 +68,58 @@
   --color-fg2: var(--c-fg2);
   --color-fg3: var(--c-fg3);
   --color-accent: var(--c-accent);
+  --color-soft: var(--c-soft);
   --color-ok: var(--c-ok);
   --color-err: var(--c-err);
   --color-warn: var(--c-warn);
   --color-primary: var(--c-primary);
+  --color-primary-hover: var(--c-primary-hover);
   --color-on-primary: var(--c-on-primary);
 
-  --font-sans: "Geist Variable", "Inter", Arial, sans-serif;
-  --font-mono: "Geist Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+  /* recipiente > miolo > campo */
+  --radius-box: 14px;
+  --radius-inner: 11px;
+  --radius-field: 10px;
+  --shadow-pop: var(--shadow-pop);
+
+  --font-sans: "Inter Variable", Arial, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-html,
-body,
-#root {
-  height: 100%;
-}
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
 
-body {
-  background: var(--c-bg);
-  color: var(--c-fg);
-  font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 20px;
-  -webkit-font-smoothing: antialiased;
-}
+  body {
+    background: var(--c-bg);
+    color: var(--c-fg);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss03";
+    font-size: 14px;
+    line-height: 20px;
+    -webkit-font-smoothing: antialiased;
+  }
 
-/* foco visível para teclado, dentro da paleta */
-:focus-visible {
-  outline: 2px solid var(--c-accent);
-  outline-offset: 2px;
-}
+  button:not(:disabled),
+  [role="option"],
+  summary {
+    cursor: pointer;
+  }
 
-::selection {
-  background: color-mix(in srgb, var(--c-accent) 30%, transparent);
+  /* foco visível para teclado, dentro da paleta */
+  :focus-visible {
+    outline: 2px solid var(--c-accent);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--c-accent) 30%, transparent);
+  }
 }
 
 /* único movimento contínuo: o ponto de quem está construindo agora (é ao vivo) */
@@ -99,19 +131,34 @@ body {
   animation: rb-live 1.6s ease-in-out infinite;
 }
 
-@keyframes rb-enter {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: none; }
+@keyframes rb-fade { from { opacity: 0; } }
+@keyframes rb-pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+@keyframes rb-sheet { from { transform: translateY(100%); } }
+.fade { animation: rb-fade 160ms ease-out both; }
+.pop { animation: rb-pop 200ms var(--ease-out) both; }
+@media (width < 40rem) {
+  .pop-sheet { animation: rb-sheet 260ms var(--ease-out) both; }
 }
-.enter {
-  animation: rb-enter 320ms var(--ease-out) both;
+@media (width >= 40rem) {
+  .pop-sheet { animation: rb-pop 200ms var(--ease-out) both; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dot-live, .enter { animation: none; }
+  .dot-live, .fade, .pop, .pop-sheet { animation: none; }
 }
 
 .scroll-thin {
   scrollbar-width: thin;
   scrollbar-color: var(--c-line-strong) transparent;
+}
+
+/* item em foco na paleta de comandos */
+[cmdk-item][data-selected="true"] {
+  background: var(--c-raised);
+  color: var(--c-fg);
+}
+[cmdk-group-heading] {
+  padding: 10px 12px 4px;
+  font-size: 12px;
+  color: var(--c-fg3);
 }

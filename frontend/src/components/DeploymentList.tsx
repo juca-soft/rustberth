@@ -5,7 +5,7 @@ import type { Deployment, DeploymentRow, Environment } from "../lib/api";
 import { api } from "../lib/api";
 import { ago, canCancel, canPromote, canRollback, dateTime, deployTitle, duration, inProgress, isLive, shortSha, statusLabel, triggerLabel } from "../lib/format";
 import { RollbackEffect } from "../pages/Deployments";
-import { Card, ConfirmButton, cx, StatusDot, Tag } from "./ui";
+import { Card, ConfirmButton, cx, Segmented, StatusDot, Tag } from "./ui";
 
 const FILTERS: ["" | Environment, string][] = [
   ["", "Todos"],
@@ -23,13 +23,7 @@ export function DeploymentList({ rows, showProject, onChange }: { rows: (Deploym
   return (
     <div className="space-y-3">
       {rows.some((d) => d.environment === "preview") && (
-        <div role="group" aria-label="Ambiente" className="inline-flex rounded-md border border-line bg-surface p-0.5 text-[13px]">
-          {FILTERS.map(([k, label]) => (
-            <button key={k} aria-pressed={env === k} onClick={() => setEnv(k)} className={cx("h-8 rounded px-3", env === k ? "bg-raised text-fg" : "text-fg2 hover:text-fg")}>
-              {label}
-            </button>
-          ))}
-        </div>
+        <Segmented label="Ambiente" value={env} onChange={setEnv} items={FILTERS} />
       )}
       <Card className="overflow-hidden">
         {shown.length === 0 && <p className="px-6 py-10 text-center text-sm text-fg2">Nenhum deploy {rows.length ? "neste ambiente" : "ainda"}</p>}
@@ -52,9 +46,9 @@ export function DeploymentList({ rows, showProject, onChange }: { rows: (Deploym
                 <StatusDot status={d.status} />
                 <span className={d.status === "failed" ? "text-err" : isLive(d) ? "text-fg" : "text-fg2"}>{statusLabel[d.status]}</span>
               </span>
-              <span className="w-28 text-fg3" title={dateTime(d.created_at)}>
+              <span className="w-40 whitespace-nowrap text-fg3 max-sm:w-auto" title={dateTime(d.created_at)}>
                 {ago(d.created_at)}
-                <span className="ml-2 font-mono text-[11px]">{inProgress(d.status) || d.finished_at ? duration(d.started_at ?? d.created_at, d.finished_at) : ""}</span>
+                <span className="ml-2 text-xs tabular-nums">{inProgress(d.status) || d.finished_at ? duration(d.started_at ?? d.created_at, d.finished_at) : ""}</span>
               </span>
               <span className="flex w-36 justify-end max-md:w-auto max-sm:empty:hidden">
                 {canCancel(d) ? (
