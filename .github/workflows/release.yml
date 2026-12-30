@@ -1,0 +1,138 @@
+# Publica uma versão: envie uma tag vX.Y.Z igual à versão de backend/Cargo.toml.
+#   git tag v0.3.0 && git push origin v0.3.0
+#
+# Os nomes dos arquivos são os que a atualização automática procura (backend/src/updates.rs).
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+jobs:
+  versao:
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' backend/Cargo.toml | head -1)
+          painel=$(node -p 'require("./frontend/package.json").version')
+          if [ "$tag" != "$cargo" ] || [ "$tag" != "$painel" ]; then
+            echo "::error::a tag é $tag, o Cargo.toml diz $cargo e o package.json diz $painel"
+            exit 1
+          fi
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+
+  painel:
+    needs: versao
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: frontend
+      - uses: actions/upload-artifact@v4
+        with:
+          name: painel
+          path: frontend/dist
+
+  deb:
+    needs: [versao, painel]
+    strategy:
+      matrix:
+        include:
+          # a glibc do 22.04 serve do Ubuntu 22.04 e do Debian 12 em diante
+          - { os: ubuntu-22.04, arch: amd64 }
+          - { os: ubuntu-22.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.versao.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: painel
+          path: frontend/dist
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked --release
+      - run: cargo install cargo-deb --locked
+      - run: cargo deb -p rustberth --locked --output "rustberth_${VERSION}_${{ matrix.arch }}.deb"
+      - name: Instalar, conferir e remover
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y "./rustberth_${VERSION}_${{ matrix.arch }}.deb"
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:29100/api/health && break; sleep 1; done
+          curl -fs http://127.0.0.1:29100/api/health | grep -F "\"$VERSION\""
+          systemctl is-active rustberth-helper.path
+          sudo rustberth uninstall --yes --keep nada
+          test ! -e /etc/rustberth && test ! -e /var/lib/rustberth && test ! -e /usr/bin/rustberth
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-${{ matrix.arch }}
+          path: rustberth_*.deb
+
+  msi:
+    needs: [versao, painel]
+    runs-on: windows-2022
+    env:
+      VERSION: ${{ needs.versao.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: painel
+          path: frontend/dist
+      - run: rustup toolchain install stable --profile minimal; rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked --release
+      - run: cargo build --locked --release -p rustberth
+      - run: dotnet tool install --global wix --version 5.0.2
+      - run: >
+          wix build packaging/wix/main.wxs -arch x64
+          -d "Version=$env:VERSION"
+          -d "BinDir=${{ github.workspace }}\target\release"
+          -d "RepoDir=${{ github.workspace }}"
+          -o "rustberth-$env:VERSION-x64.msi"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msi
+          path: rustberth-*.msi
+
+  publicar:
+    needs: [versao, deb, msi]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.versao.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: pacotes
+          merge-multiple: true
+          pattern: "{deb-*,msi}"
+      - name: Notas da versão, tiradas do CHANGELOG
+        run: |
+          awk -v v="[$VERSION]" 'index($0, "## " v) == 1 {on=1; next} /^(## |---$)/ {on=0} on' docs/CHANGELOG.md > notas.md
+          test -s notas.md || { echo "::error::falta a seção [$VERSION] no docs/CHANGELOG.md"; exit 1; }
+      - name: Publicar
+        run: |
+          cd pacotes
+          sha256sum rustberth* > SHA256SUMS
+          cat SHA256SUMS
+          # só aparece para os servidores depois que todos os arquivos subiram
+          gh release create "v$VERSION" --draft --title "RustBerth $VERSION" --notes-file ../notas.md rustberth* SHA256SUMS
+          gh release edit "v$VERSION" --draft=false --latest
