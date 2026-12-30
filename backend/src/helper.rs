@@ -545,7 +545,7 @@ async fn install(_config_path: &Path, cfg: &Config, p: &Progress, package: &Path
         let _ = control(Action::Stop);
         // o agente também usa o executável
         let _ = quiet(Command::new("taskkill").args(["/F", "/T", "/IM", "rustberth.exe"]));
-        std::fs::copy(&previous, exe_path()).context("devolvendo o executável")?;
+        patient(|| std::fs::copy(&previous, exe_path())).context("devolvendo o executável")?;
         restore(cfg, &copy)?;
         control(Action::Start)?;
         let _ = quiet(Command::new("schtasks").args(["/Run", "/TN", "RustBerth Agent"]));
