@@ -1,9 +1,9 @@
-import { FolderOpen, GitBranch, GitCommitHorizontal, Plus, Search } from "lucide-react";
+import { FolderOpen, GitBranch, Plus, Search } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { FrameworkMark } from "../components/FrameworkMark";
-import { Berth, Button, Empty, ErrorNote, Skeleton, StatusDot } from "../components/ui";
-import { api, type ProjectSummary } from "../lib/api";
-import { ago, deployTitle, repoLabel } from "../lib/format";
+import { Button, Empty, ErrorNote, Skeleton, StatusDot } from "../components/ui";
+import { api, type ProjectSummary, type UsageMap } from "../lib/api";
+import { ago, deployTitle, projectState, repoLabel, usageText } from "../lib/format";
 import { useApi } from "../lib/hooks";
 
 export function Projects() {
@@ -11,10 +11,11 @@ export function Projects() {
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
   const { data, error, loading } = useApi(api.projects, [], 5000);
+  const usage = useApi(api.usage, [], 10000);
 
   const list = (data ?? []).filter((p) => {
     const t = q.toLowerCase();
-    return !t || [p.name, p.slug, p.hostname, p.repo_url, p.local_path].some((v) => v?.toLowerCase().includes(t));
+    return !t || [p.name, p.slug, p.hostname, p.repo_url, p.local_path, p.branch].some((v) => v?.toLowerCase().includes(t));
   });
 
   return (
@@ -58,7 +59,7 @@ export function Projects() {
           </h2>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {list.map((p) => (
-              <ProjectCard key={p.id} p={p} />
+              <ProjectCard key={p.id} p={p} usage={usage.data?.[p.slug]} />
             ))}
           </div>
           {list.length === 0 && <p className="text-sm text-fg3">Nenhum projeto com "{q}"</p>}
@@ -68,47 +69,36 @@ export function Projects() {
   );
 }
 
-function ProjectCard({ p }: { p: ProjectSummary }) {
-  const source =
-    p.source_type === "local" ? (
-      <>
-        <FolderOpen size={14} strokeWidth={1.5} />
-        <span className="truncate">{p.local_path}</span>
-      </>
-    ) : (
-      <>
-        <GitBranch size={14} strokeWidth={1.5} />
-        <span className="truncate">{repoLabel(p.repo_url)}</span>
-      </>
-    );
+function ProjectCard({ p, usage }: { p: ProjectSummary; usage: UsageMap[string] | undefined }) {
+  const state = projectState(p);
+  const local = p.source_type === "local";
+  const Icon = local ? FolderOpen : GitBranch;
 
   return (
-    <Link
-      to={`/projects/${p.slug}`}
-      className="group block rounded-xl border border-line bg-surface p-5 transition-colors duration-150 hover:border-line-strong"
-    >
+    <Link to={`/projects/${p.slug}`} className="block min-w-0 rounded-xl border border-line bg-surface p-5 transition-colors duration-150 hover:border-line-strong">
       <div className="flex items-start gap-3">
         <FrameworkMark id={p.framework} />
         <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate font-medium">{p.name}</span>
-            <StatusDot status={p.last_status} />
-          </div>
-          <div className="mt-0.5 flex items-center gap-2 text-[13px] text-fg2">
-            <span className="truncate">{p.hostname ?? "sem domínio"}</span>
-            <Berth port={p.internal_port} />
-          </div>
+          <p className="truncate font-medium">{p.name}</p>
+          <p className="mt-0.5 truncate text-[13px] text-fg2">{p.hostname ?? (p.internal_port ? `127.0.0.1:${p.internal_port}` : "sem domínio")}</p>
         </div>
       </div>
 
-      <div className="mt-5 flex items-center gap-2 text-[13px]">
-        <GitCommitHorizontal size={14} strokeWidth={1.5} className="shrink-0 text-fg3" />
-        <span className="truncate font-medium text-fg">{p.last_trigger ? deployTitle({ commit_message: p.last_commit_message, trigger: p.last_trigger }) : "Ainda sem deploy"}</span>
-      </div>
-      <div className="mt-1 flex items-center gap-2 text-[13px] text-fg3">
-        {source}
+      <p className="mt-4 flex items-center gap-2 text-[13px]">
+        <StatusDot status={state.status} />
+        <span className={state.status === "failed" ? "text-err" : "text-fg"}>{state.label}</span>
+        {usage && <span className="ml-auto shrink-0 font-mono text-xs text-fg3 tabular-nums">{usageText(usage)}</span>}
+      </p>
+
+      <p className="mt-4 truncate border-t border-line pt-4 text-[13px] text-fg2">
+        {p.last_trigger ? deployTitle({ commit_message: p.last_commit_message, trigger: p.last_trigger }) : "Ainda sem deploy"}
+      </p>
+      <p className="mt-1 flex items-center gap-2 text-[13px] text-fg3">
+        <Icon size={14} strokeWidth={1.5} className="shrink-0" />
+        <span className="truncate">{local ? p.local_path : repoLabel(p.repo_url)}</span>
+        {!local && <span className="shrink-0 font-mono text-xs">{p.branch}</span>}
         {p.last_deployed_at && <span className="ml-auto shrink-0">{ago(p.last_deployed_at)}</span>}
-      </div>
+      </p>
     </Link>
   );
 }

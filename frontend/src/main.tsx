@@ -10,8 +10,11 @@ import { Login } from "./pages/Login";
 import { NewProject } from "./pages/NewProject";
 import { ProjectLayout, ProjectOverview } from "./pages/Project";
 import { Projects } from "./pages/Projects";
+import { ProjectDomains } from "./pages/ProjectDomains";
+import { ProjectPreviews } from "./pages/ProjectPreviews";
 import { ProjectDeployments, ProjectLogs, ProjectSettings } from "./pages/ProjectTabs";
-import { System } from "./pages/System";
+import { AccountSettings, GeneralSettings, ServerInfo, SettingsLayout, ToolSettings } from "./pages/Settings";
+import { GithubSettings } from "./pages/SettingsGithub";
 
 applyTheme(initialTheme());
 
@@ -31,13 +34,25 @@ const router = createBrowserRouter([
         children: [
           { index: true, element: <ProjectOverview /> },
           { path: "deployments", element: <ProjectDeployments /> },
+          { path: "previews", element: <ProjectPreviews /> },
+          { path: "domains", element: <ProjectDomains /> },
           { path: "logs", element: <ProjectLogs /> },
           { path: "settings", element: <ProjectSettings /> },
         ],
       },
       { path: "deployments", element: <Deployments /> },
       { path: "deployments/:id", element: <DeploymentPage /> },
-      { path: "settings", element: <System /> },
+      {
+        path: "settings",
+        element: <SettingsLayout />,
+        children: [
+          { index: true, element: <GeneralSettings /> },
+          { path: "github", element: <GithubSettings /> },
+          { path: "tools", element: <ToolSettings /> },
+          { path: "server", element: <ServerInfo /> },
+          { path: "account", element: <AccountSettings /> },
+        ],
+      },
       { path: "*", element: <Navigate to="/projects" replace /> },
     ],
   },

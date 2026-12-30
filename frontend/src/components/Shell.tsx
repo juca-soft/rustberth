@@ -1,9 +1,9 @@
 import { Anchor, Boxes, LogOut, Moon, Rocket, Search, Settings, Sun } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router";
-import { api, getToken, setToken } from "../lib/api";
-import { applyTheme, initialTheme, type Theme } from "../lib/hooks";
-import { cx, Kbd } from "./ui";
+import { api } from "../lib/api";
+import { useApi, useTheme } from "../lib/hooks";
+import { cx, ErrorNote, Kbd } from "./ui";
 
 const NAV = [
   { to: "/projects", label: "Projetos", icon: Boxes },
@@ -23,11 +23,11 @@ const TITLES: [RegExp, string][] = [
 export function Shell() {
   const loc = useLocation();
   const nav = useNavigate();
-  const [theme, setTheme] = useState<Theme>(initialTheme);
+  const [theme, setTheme] = useTheme();
+  const auth = useApi(api.authState, []);
   const [version, setVersion] = useState("");
   const find = useRef<HTMLInputElement>(null);
 
-  useEffect(() => applyTheme(theme), [theme]);
   useEffect(() => {
     api.health().then((h) => setVersion(h.version)).catch(() => {});
   }, []);
@@ -44,7 +44,9 @@ export function Shell() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  if (!getToken()) return <Navigate to="/login" replace />;
+  if (auth.error && !auth.data) return <div className="p-8"><ErrorNote>Não consegui falar com o servidor: {auth.error}</ErrorNote></div>;
+  if (!auth.data) return null;
+  if (!auth.data.user) return <Navigate to="/login" replace />;
   const title = TITLES.find(([re]) => re.test(loc.pathname))?.[1] ?? "";
 
   return (
@@ -99,16 +101,16 @@ export function Shell() {
             {theme === "dark" ? "Tema claro" : "Tema escuro"}
           </button>
           <button
-            onClick={() => {
-              setToken("");
-              nav("/login");
-            }}
+            onClick={() => api.logout().finally(() => nav("/login"))}
             className="flex h-9 w-full items-center gap-3 rounded-md px-3 text-sm text-fg2 hover:bg-raised/60 hover:text-fg"
           >
             <LogOut size={16} strokeWidth={1.5} />
             Sair
           </button>
-          {version && <p className="px-3 pt-2 font-mono text-[11px] text-fg3">v{version}</p>}
+          <p className="flex justify-between gap-2 px-3 pt-2 text-[11px] text-fg3">
+            <span className="truncate">{auth.data.user}</span>
+            {version && <span className="font-mono">v{version}</span>}
+          </p>
         </div>
       </aside>
 
@@ -120,8 +122,13 @@ export function Shell() {
           </div>
           <nav className="flex gap-1 md:hidden">
             {NAV.map(({ to, icon: Icon, label }) => (
-              <NavLink key={to} to={to} aria-label={label} className="rounded-md p-2 text-fg2 hover:bg-raised">
-                <Icon size={16} strokeWidth={1.5} />
+              <NavLink
+                key={to}
+                to={to}
+                aria-label={label}
+                className={({ isActive }) => cx("flex size-10 items-center justify-center rounded-md hover:bg-raised", isActive ? "bg-raised text-fg" : "text-fg2")}
+              >
+                <Icon size={18} strokeWidth={1.5} />
               </NavLink>
             ))}
           </nav>

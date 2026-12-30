@@ -1,7 +1,9 @@
 import { ChevronDown, X } from "lucide-react";
-import { useEffect, useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { NavLink, useLocation } from "react-router";
 import type { DeployStatus } from "../lib/api";
 import { inProgress, statusLabel } from "../lib/format";
+import { useAction } from "../lib/hooks";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 export { cx };
@@ -64,15 +66,18 @@ export function Select({
   onChange,
   children,
   className,
+  label,
 }: {
   value: string;
   onChange: (v: string) => void;
   children: ReactNode;
   className?: string;
+  label?: string;
 }) {
   return (
     <div className={cx("relative", className)}>
       <select
+        aria-label={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className="h-9 w-full appearance-none rounded-md border border-line bg-surface pr-9 pl-3 text-sm text-fg outline-none focus:border-line-strong"
@@ -136,14 +141,14 @@ export function Card({ className, children }: { className?: string; children: Re
 export function Section({ title, description, children, action }: { title: string; description?: ReactNode; children: ReactNode; action?: ReactNode }) {
   return (
     <Card>
-      <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-5">
+      <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-5 max-sm:flex-wrap max-sm:px-4">
         <div>
           <h3 className="text-base font-semibold">{title}</h3>
           {description && <p className="mt-1 text-[13px] text-fg2">{description}</p>}
         </div>
         {action}
       </div>
-      <div className="px-6 py-5">{children}</div>
+      <div className="px-6 py-5 max-sm:px-4">{children}</div>
     </Card>
   );
 }
@@ -195,6 +200,62 @@ export function Modal({ title, description, onClose, children, footer }: { title
         {footer && <div className="flex justify-between gap-2 border-t border-line px-4 py-3">{footer}</div>}
       </div>
     </div>
+  );
+}
+
+/** Botão de ação que muda algo de verdade: abre um aviso com o efeito antes de fazer. */
+export function ConfirmButton({
+  title,
+  effect,
+  confirm,
+  onConfirm,
+  children,
+  ...rest
+}: Omit<React.ComponentProps<typeof Button>, "title" | "onClick"> & {
+  title: string;
+  effect: ReactNode;
+  confirm: string;
+  onConfirm: () => Promise<unknown>;
+}) {
+  const [open, setOpen] = useState(false);
+  const { busy, error, setError, run } = useAction();
+  const close = useCallback(() => {
+    setOpen(false);
+    setError(null);
+  }, [setError]);
+  return (
+    <>
+      <Button {...rest} onClick={() => setOpen(true)}>
+        {children}
+      </Button>
+      {open && (
+        <Modal
+          title={title}
+          onClose={close}
+          footer={
+            <>
+              <Button autoFocus onClick={close}>
+                Fechar
+              </Button>
+              <Button
+                variant={rest.variant === "danger" ? "danger" : "primary"}
+                disabled={!!busy}
+                onClick={async () => {
+                  if (await run("confirm", onConfirm)) close();
+                }}
+              >
+                {busy ? "Aguarde" : confirm}
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-4 px-6 pb-6 text-sm text-fg2">
+            <div>{effect}</div>
+            {error && <ErrorNote>{error}</ErrorNote>}
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }
 
@@ -250,6 +311,58 @@ export function Empty({ icon, title, children }: { icon?: ReactNode; title: stri
 
 export function ErrorNote({ children }: { children: ReactNode }) {
   return <div className="rounded-lg border border-err/30 bg-err/5 px-4 py-3 text-sm whitespace-pre-wrap text-err">{children}</div>;
+}
+
+export function Note({ children }: { children: ReactNode }) {
+  return <div className="rounded-lg border border-line bg-raised px-4 py-3 text-sm text-fg2">{children}</div>;
+}
+
+export function Tag({ children, title }: { children: ReactNode; title?: string }) {
+  return (
+    <span title={title} className="inline-flex h-5 max-w-full shrink-0 items-center gap-1 truncate rounded border border-line bg-raised px-1.5 text-[11px] text-fg2">
+      {children}
+    </span>
+  );
+}
+
+/** Código para copiar, com quebra em telas pequenas. */
+export function Code({ children }: { children: ReactNode }) {
+  return <pre className="scroll-thin overflow-x-auto rounded-md border border-line bg-raised px-3 py-2 font-mono text-[12.5px] text-fg">{children}</pre>;
+}
+
+export function PageTitle({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div>
+      <h1 className="text-2xl font-semibold tracking-[-0.02em]">{title}</h1>
+      {children && <p className="mt-1 text-sm text-fg2">{children}</p>}
+    </div>
+  );
+}
+
+/** Abas de página. No celular rolam para o lado. */
+export function Tabs({ items }: { items: { to: string; label: string; end?: boolean }[] }) {
+  const nav = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const active = nav.current?.querySelector<HTMLElement>("[aria-current=page]");
+    if (nav.current && active) nav.current.scrollLeft = active.offsetLeft - nav.current.offsetLeft - 24;
+  }, [pathname]);
+  return (
+    <nav ref={nav} className="flex gap-6 overflow-x-auto border-b border-line text-sm [scrollbar-width:none]">
+      {items.map((t) => (
+        <NavLink
+          key={t.label}
+          to={t.to}
+          end={t.end}
+          className={({ isActive }) =>
+            cx("shrink-0 border-b-2 pb-3 transition-colors duration-150", isActive ? "border-fg text-fg" : "border-transparent text-fg2 hover:text-fg")
+          }
+        >
+          {t.label}
+        </NavLink>
+      ))}
+    </nav>
+  );
 }
 
 export function Skeleton({ className }: { className?: string }) {

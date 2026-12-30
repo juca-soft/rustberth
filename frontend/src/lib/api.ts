@@ -37,6 +37,9 @@ export interface Project {
   desired_state: "running" | "stopped";
   active_deployment_id: string | null;
   framework: string | null;
+  cpu_limit: number | null;
+  memory_limit_mb: number | null;
+  previews_enabled: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -69,7 +72,12 @@ export interface ProjectInput {
   auto_deploy: boolean;
   desktop_session: boolean;
   framework: string | null;
+  cpu_limit: number | null;
+  memory_limit_mb: number | null;
+  previews_enabled: boolean;
 }
+
+export type Environment = "production" | "preview";
 
 export interface Deployment {
   id: string;
@@ -86,6 +94,38 @@ export interface Deployment {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
+  environment: Environment;
+  branch: string | null;
+  preview_id: string | null;
+  port: number | null;
+}
+
+export interface Preview {
+  id: string;
+  project_id: string;
+  branch: string;
+  slug: string;
+  pr_number: number | null;
+  port: number | null;
+  hostname: string | null;
+  active_deployment_id: string | null;
+  created_at: string;
+}
+
+export interface Domain {
+  hostname: string;
+  status: "pending" | "active" | "manual" | "error";
+  error: string | null;
+  created_at: string;
+}
+
+/** Uso por instância: a chave é o slug do projeto ou `slug--preview`. */
+export type UsageMap = Record<string, { cpu_percent: number | null; memory_mb: number }>;
+
+export interface LogMatch {
+  file: string;
+  line: number;
+  text: string;
 }
 
 export interface DeploymentRow extends Deployment {
@@ -98,6 +138,7 @@ export interface EnvVar {
   key: string;
   value: string;
   scope: "build" | "runtime" | "both";
+  target: "all" | "production" | "preview";
 }
 
 export interface RuntimeStatus {
@@ -113,6 +154,40 @@ export interface Repo {
   default_branch: string;
   private: boolean;
   pushed_at: string | null;
+  /** Projetos deste servidor que já usam o repositório. */
+  projects: string[];
+}
+
+export interface GithubStatus {
+  connected: boolean;
+  app: { slug: string; html_url: string; install_url: string; webhook: boolean } | null;
+  installations: { account: string; html_url: string; all_repos: boolean; suspended: boolean }[];
+  fixed_token: boolean;
+  public_url: string | null;
+  error: string | null;
+}
+
+export interface ServerSettings {
+  public_url: string | null;
+  preview_domain: string | null;
+  log_retention_days: number;
+}
+
+export interface Toolchain {
+  id: string;
+  name: string;
+  pinned: string;
+  note: string | null;
+  installed: string | null;
+  in_use: string | null;
+  latest: string | null;
+  installing: boolean;
+  error: string | null;
+}
+
+export interface AuthState {
+  user: string | null;
+  setup_required: boolean;
 }
 
 export interface Preset {
@@ -126,6 +201,8 @@ export interface Preset {
   start: string | null;
   container_port: number | null;
   note: string | null;
+  /** O RustBerth gera a imagem deste framework sem precisar de Dockerfile. */
+  container_ready: boolean;
 }
 
 export interface Detection {
@@ -146,7 +223,9 @@ export interface InspectResult {
   commit: string | null;
   suggested_root: string;
   suggested_name: string;
-  dirs: { path: string; detection: Detection | null }[];
+  dirs: { path: string; detection: Detection | null; compose: string | null; dockerfile: boolean }[];
+  /** O Docker (ou Podman) responde neste servidor. */
+  container_engine: boolean;
 }
 
 export interface Check {
@@ -155,40 +234,20 @@ export interface Check {
   required: boolean;
   detail: string;
   needed_for: string;
+  fix: string | null;
 }
 
 export interface SystemInfo {
   version: string;
   os: string;
   listen: string;
+  proxy_listen: string;
   data_dir: string;
   port_range: [number, number];
   keep_releases: number;
   container_command: string;
   agent_listen: string;
-  github: { token: boolean } | null;
   cloudflare: { account_id: string; tunnel_id: string } | null;
-}
-
-const TOKEN_KEY = "rustberth.token";
-let memoryToken = "";
-
-export function getToken(): string {
-  try {
-    return localStorage.getItem(TOKEN_KEY) ?? memoryToken;
-  } catch {
-    return memoryToken;
-  }
-}
-
-export function setToken(t: string) {
-  memoryToken = t;
-  try {
-    if (t) localStorage.setItem(TOKEN_KEY, t);
-    else localStorage.removeItem(TOKEN_KEY);
-  } catch {
-    /* sem storage: o token vale só nesta aba */
-  }
 }
 
 export class ApiError extends Error {
@@ -203,14 +262,10 @@ export class ApiError extends Error {
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const r = await fetch(`/api${path}`, {
     method,
-    headers: {
-      Authorization: `Bearer ${getToken()}`,
-      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-    },
+    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (r.status === 401) {
-    setToken("");
     if (!location.pathname.startsWith("/login")) location.assign("/login");
     throw new ApiError("Sessão expirada", 401);
   }
@@ -218,11 +273,20 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
     const e = await r.json().catch(() => ({}));
     throw new ApiError(e.error ?? `Erro ${r.status}`, r.status);
   }
-  return r.status === 204 ? (undefined as T) : r.json();
+  // 202 e 204 podem vir sem corpo
+  const text = await r.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }
+
+const q = encodeURIComponent;
 
 export const api = {
   health: () => fetch("/api/health").then((r) => r.json() as Promise<{ ok: boolean; version: string }>),
+  authState: () => req<AuthState>("GET", "/auth/state"),
+  setup: (username: string, password: string, token: string) => req("POST", "/auth/setup", { username, password, token }),
+  login: (username: string, password: string) => req("POST", "/auth/login", { username, password }),
+  logout: () => req<void>("POST", "/auth/logout"),
+  changePassword: (current: string, next: string) => req<void>("POST", "/auth/password", { current, new: next }),
   projects: () => req<ProjectSummary[]>("GET", "/projects"),
   project: (id: string) => req<Project>("GET", `/projects/${id}`),
   createProject: (p: ProjectInput) => req<Project>("POST", "/projects", p),
@@ -237,9 +301,29 @@ export const api = {
   deployments: (limit = 100) => req<DeploymentRow[]>("GET", `/deployments?limit=${limit}`),
   deployment: (id: string) => req<Deployment>("GET", `/deployments/${id}`),
   rollback: (depId: string) => req<Deployment>("POST", `/deployments/${depId}/rollback`),
+  redeploy: (depId: string) => req<Deployment>("POST", `/deployments/${depId}/redeploy`),
+  promote: (depId: string) => req<Deployment>("POST", `/deployments/${depId}/promote`),
+  cancel: (depId: string) => req<void>("POST", `/deployments/${depId}/cancel`),
+  previews: (id: string) => req<Preview[]>("GET", `/projects/${id}/previews`),
+  createPreview: (id: string, branch: string) => req<Deployment>("POST", `/projects/${id}/previews`, { branch }),
+  closePreview: (previewId: string) => req<void>("DELETE", `/previews/${previewId}`),
+  domains: (id: string) => req<Domain[]>("GET", `/projects/${id}/domains`),
+  addDomain: (id: string, hostname: string) => req<Domain>("POST", `/projects/${id}/domains`, { hostname }),
+  retryDomain: (id: string, hostname: string) => req<Domain>("POST", `/projects/${id}/domains/${q(hostname)}/retry`),
+  removeDomain: (id: string, hostname: string) => req<void>("DELETE", `/projects/${id}/domains/${q(hostname)}`),
+  usage: () => req<UsageMap>("GET", "/usage"),
+  searchLogs: (id: string, text: string, preview: string) =>
+    req<LogMatch[]>("GET", `/projects/${id}/logs/search?q=${q(text)}&preview=${q(preview)}`),
   env: (id: string) => req<EnvVar[]>("GET", `/projects/${id}/env`),
   setEnv: (id: string, vars: EnvVar[]) => req<void>("PUT", `/projects/${id}/env`, vars),
   repos: () => req<Repo[]>("GET", "/github/repos"),
+  github: () => req<GithubStatus>("GET", "/github"),
+  connectGithub: (org: string) => req<{ action: string; manifest: string }>("POST", "/github/connect", { org: org || null }),
+  disconnectGithub: () => req<{ warnings: string[] }>("DELETE", "/github"),
+  settings: () => req<ServerSettings>("GET", "/settings"),
+  saveSettings: (s: ServerSettings) => req<ServerSettings>("PUT", "/settings", s),
+  toolchains: () => req<Toolchain[]>("GET", "/toolchains"),
+  installToolchain: (id: string, version?: string) => req<void>("POST", `/toolchains/${id}`, { version: version ?? null }),
   frameworks: () => req<Preset[]>("GET", "/frameworks"),
   inspect: (body: { source_type: SourceType; repo_url?: string; branch?: string; local_path?: string }) =>
     req<InspectResult>("POST", "/inspect", body),
@@ -247,20 +331,21 @@ export const api = {
   systemInfo: () => req<SystemInfo>("GET", "/system/info"),
 };
 
-/** EventSource não manda headers: o token vai na query. */
-export function logStream(path: string, onLine: (l: string) => void, onEnd?: () => void): () => void {
-  const es = new EventSource(`/api${path}?token=${encodeURIComponent(getToken())}`);
+/** `onOpen` roda também a cada reconexão, quando o servidor reenvia o histórico. */
+export function logStream(path: string, on: { open: () => void; line: (l: string) => void; end?: () => void }): () => void {
+  const es = new EventSource(`/api${path}`);
+  es.onopen = on.open;
   es.onmessage = (e) => {
     if (e.data === "[fim]") {
       es.close();
-      onEnd?.();
+      on.end?.();
       return;
     }
-    onLine(e.data);
+    on.line(e.data);
   };
   es.onerror = () => {
-    // o servidor fecha o stream quando o deploy termina
-    if (es.readyState === EventSource.CLOSED) onEnd?.();
+    // CONNECTING: o navegador tenta de novo sozinho
+    if (es.readyState === EventSource.CLOSED) on.end?.();
   };
   return () => es.close();
 }

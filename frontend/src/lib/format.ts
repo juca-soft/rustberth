@@ -1,4 +1,4 @@
-import type { DeployStatus, DeployTrigger } from "./api";
+import type { Deployment, DeployStatus, DeployTrigger, ProjectSummary } from "./api";
 
 const rtf = new Intl.RelativeTimeFormat("pt-BR", { numeric: "auto" });
 
@@ -73,3 +73,27 @@ export function repoLabel(url: string | null | undefined): string {
     .replace(/\.git$/, "")
     .replace(/^github\.com\//, "");
 }
+
+/** "0,4% CPU, 52 MB" */
+export function usageText(u: { cpu_percent: number | null; memory_mb: number } | undefined): string {
+  if (!u) return "";
+  const n = (v: number, d: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: d });
+  const mem = u.memory_mb >= 1024 ? `${n(u.memory_mb / 1024, 1)} GB` : `${n(u.memory_mb, 0)} MB`;
+  return u.cpu_percent === null ? mem : `${n(u.cpu_percent, 1)}% CPU, ${mem}`;
+}
+
+/** Situação da produção em uma frase: o que está no ar vale mais que o último deploy. */
+export function projectState(p: ProjectSummary): { status: DeployStatus | null; label: string } {
+  if (!p.last_status) return { status: null, label: "Sem deploy" };
+  if (inProgress(p.last_status)) return { status: p.last_status, label: statusLabel[p.last_status] };
+  if (!p.active_deployment_id) return { status: p.last_status, label: statusLabel[p.last_status] };
+  if (p.desired_state === "stopped") return { status: "superseded", label: "Parado" };
+  if (p.last_status === "failed") return { status: "failed", label: "No ar, último deploy falhou" };
+  return { status: "ready", label: "No ar" };
+}
+
+/** Só uma versão por ambiente fica "ready"; as anteriores viram "superseded". */
+export const isLive = (d: Deployment) => d.status === "ready";
+export const canCancel = (d: Deployment) => d.status === "queued" || d.status === "fetching" || d.status === "building";
+export const canRollback = (d: Deployment) => d.environment === "production" && d.status === "superseded" && !!d.release_path;
+export const canPromote = (d: Deployment) => d.environment === "preview" && !!d.commit_sha && (d.status === "ready" || d.status === "superseded");

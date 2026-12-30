@@ -1,16 +1,17 @@
 import { ExternalLink, FolderOpen, GitBranch, Play, RefreshCw, RotateCcw, Square } from "lucide-react";
-import { useState } from "react";
-import { Link, NavLink, Outlet, useNavigate, useOutletContext, useParams } from "react-router";
+import { Link, Outlet, useNavigate, useOutletContext, useParams } from "react-router";
 import { FrameworkMark } from "../components/FrameworkMark";
-import { Berth, Button, Card, cx, ErrorNote, Skeleton, StatusDot, StatusLabel } from "../components/ui";
-import { api, type Deployment, type Project, type RuntimeStatus } from "../lib/api";
-import { ago, dateTime, deployTitle, duration, inProgress, repoLabel, shortSha } from "../lib/format";
-import { useApi } from "../lib/hooks";
+import { Berth, Button, Card, ConfirmButton, ErrorNote, Skeleton, StatusDot, StatusLabel, Tabs } from "../components/ui";
+import { api, type Deployment, type Preview, type Project, type RuntimeStatus, type UsageMap } from "../lib/api";
+import { ago, dateTime, deployTitle, duration, inProgress, repoLabel, shortSha, usageText } from "../lib/format";
+import { useAction, useApi } from "../lib/hooks";
 import { driverLabel } from "../lib/presets";
 
 export interface ProjectCtx {
   project: Project;
   deployments: Deployment[];
+  previews: Preview[];
+  usage: UsageMap;
   runtime: RuntimeStatus | null;
   reload: () => void;
 }
@@ -23,8 +24,9 @@ export function ProjectLayout() {
   const project = useApi(() => api.project(id), [id], 4000);
   const deps = useApi(() => api.projectDeployments(id), [id], 3000);
   const runtime = useApi(() => api.status(id), [id], 5000);
-  const [acting, setActing] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const previews = useApi(() => api.previews(id), [id], 5000);
+  const usage = useApi(api.usage, [], 10000);
+  const { busy: acting, error, run } = useAction();
 
   if (project.error && !project.data) return <ErrorNote>{project.error}</ErrorNote>;
   if (!project.data) return <Skeleton className="h-40" />;
@@ -33,24 +35,20 @@ export function ProjectLayout() {
     project.reload();
     deps.reload();
     runtime.reload();
+    previews.reload();
   };
 
-  const act = (name: string, fn: () => Promise<unknown>) => async () => {
-    setActing(name);
-    setError(null);
-    try {
+  const act = (name: string, fn: () => Promise<unknown>) => () =>
+    run(name, async () => {
       await fn();
       reload();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setActing(null);
-    }
-  };
+    });
 
   const tabs = [
     { to: "", label: "Visão geral", end: true },
     { to: "deployments", label: "Deploys" },
+    ...(p.source_type === "local" ? [] : [{ to: "previews", label: "Previews" }]),
+    { to: "domains", label: "Domínios" },
     { to: "logs", label: "Logs" },
     { to: "settings", label: "Configurações" },
   ];
@@ -58,10 +56,10 @@ export function ProjectLayout() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-center gap-4">
+        <div className="flex min-w-0 items-center gap-4">
           <FrameworkMark id={p.framework} size={40} />
-          <div>
-            <h1 className="text-2xl font-semibold tracking-[-0.02em]">{p.name}</h1>
+          <div className="min-w-0">
+            <h1 className="truncate text-2xl font-semibold tracking-[-0.02em]">{p.name}</h1>
             <p className="mt-0.5 flex items-center gap-2 text-[13px] text-fg2">
               {driverLabel[p.driver]}
               <Berth port={p.internal_port} />
@@ -79,9 +77,19 @@ export function ProjectLayout() {
               <Button disabled={!!acting} icon={<RefreshCw size={16} strokeWidth={1.5} />} onClick={act("restart", () => api.restart(p.id))}>
                 {acting === "restart" ? "Reiniciando" : "Reiniciar"}
               </Button>
-              <Button disabled={!!acting} icon={<Square size={14} strokeWidth={1.75} />} onClick={act("stop", () => api.stop(p.id))}>
-                {acting === "stop" ? "Parando" : "Parar"}
-              </Button>
+              <ConfirmButton
+                disabled={!!acting}
+                icon={<Square size={14} strokeWidth={1.75} />}
+                title={`Parar ${p.name}?`}
+                confirm="Parar"
+                effect="A produção sai do ar e os domínios passam a responder que o projeto está parado. Um deploy em andamento é cancelado. Previews continuam. Para voltar, use Iniciar."
+                onConfirm={async () => {
+                  await api.stop(p.id);
+                  reload();
+                }}
+              >
+                Parar
+              </ConfirmButton>
             </>
           ) : (
             p.active_deployment_id && (
@@ -94,16 +102,7 @@ export function ProjectLayout() {
             variant="primary"
             disabled={!!acting}
             icon={<RotateCcw size={16} strokeWidth={1.5} />}
-            onClick={async () => {
-              setActing("deploy");
-              try {
-                const d = await api.deploy(p.id);
-                nav(`/deployments/${d.id}`);
-              } catch (e) {
-                setError(e instanceof Error ? e.message : String(e));
-                setActing(null);
-              }
-            }}
+            onClick={() => run("deploy", async () => nav(`/deployments/${(await api.deploy(p.id)).id}`))}
           >
             {acting === "deploy" ? "Enviando" : "Deploy"}
           </Button>
@@ -112,22 +111,9 @@ export function ProjectLayout() {
 
       {error && <ErrorNote>{error}</ErrorNote>}
 
-      <nav className="flex gap-6 border-b border-line text-sm">
-        {tabs.map((t) => (
-          <NavLink
-            key={t.label}
-            to={t.to}
-            end={t.end}
-            className={({ isActive }) =>
-              cx("-mb-px border-b-2 pb-3 transition-colors duration-150", isActive ? "border-fg text-fg" : "border-transparent text-fg2 hover:text-fg")
-            }
-          >
-            {t.label}
-          </NavLink>
-        ))}
-      </nav>
+      <Tabs items={tabs} />
 
-      <Outlet context={{ project: p, deployments: deps.data ?? [], runtime: runtime.data, reload } satisfies ProjectCtx} />
+      <Outlet context={{ project: p, deployments: deps.data ?? [], previews: previews.data ?? [], usage: usage.data ?? {}, runtime: runtime.data, reload } satisfies ProjectCtx} />
     </div>
   );
 }
@@ -135,9 +121,10 @@ export function ProjectLayout() {
 // ---------------------------------------------------------------- visão geral
 
 export function ProjectOverview() {
-  const { project: p, deployments, runtime } = useProject();
+  const { project: p, deployments, previews, usage, runtime } = useProject();
   const active = deployments.find((d) => d.id === p.active_deployment_id);
-  const latest = deployments[0];
+  const production = deployments.filter((d) => d.environment === "production");
+  const latest = production[0];
   const building = latest && inProgress(latest.status) ? latest : null;
 
   return (
@@ -165,11 +152,16 @@ export function ProjectOverview() {
                   {p.hostname}
                 </a>
               ) : (
-                <span className="text-fg3">Nenhum</span>
+                <Link to="domains" className="text-accent hover:underline">
+                  Adicionar
+                </Link>
               )}
             </Item>
             <Item label="Endereço interno">
               <span className="font-mono text-[13px]">127.0.0.1:{p.internal_port}</span>
+            </Item>
+            <Item label="Uso agora">
+              {usage[p.slug] ? <span className="font-mono text-[13px] tabular-nums">{usageText(usage[p.slug])}</span> : <span className="text-fg3">Sem processo próprio</span>}
             </Item>
             <Item label="Commit">
               <span className="flex min-w-0 items-center gap-2">
@@ -223,6 +215,30 @@ export function ProjectOverview() {
           </div>
         </Card>
 
+        {previews.length > 0 && (
+          <Card>
+            <div className="flex items-center justify-between px-6 pt-5 pb-3">
+              <h2 className="font-medium">Previews</h2>
+              <Link to="previews" className="text-[13px] text-fg2 hover:text-fg">
+                Todos
+              </Link>
+            </div>
+            <ul className="pb-2">
+              {previews.slice(0, 5).map((v) => (
+                <li key={v.id} className="flex h-11 items-center gap-3 px-6 text-[13px]">
+                  <StatusDot status={deployments.find((d) => d.preview_id === v.id)?.status} />
+                  <span className="truncate font-mono">{v.branch}</span>
+                  {v.hostname && (
+                    <a href={`https://${v.hostname}`} target="_blank" rel="noreferrer" className="ml-auto shrink-0 text-accent hover:underline">
+                      Abrir
+                    </a>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+
         <Card>
           <div className="flex items-center justify-between px-6 pt-5 pb-3">
             <h2 className="font-medium">Últimos deploys</h2>
@@ -236,6 +252,7 @@ export function ProjectOverview() {
                 <Link to={`/deployments/${d.id}`} className="flex h-11 items-center gap-3 px-6 text-[13px] hover:bg-raised/50">
                   <StatusDot status={d.status} />
                   <span className="truncate">{deployTitle(d)}</span>
+                  {d.environment === "preview" && <span className="shrink-0 text-fg3">preview</span>}
                   <span className="ml-auto shrink-0 text-fg3">{ago(d.created_at)}</span>
                 </Link>
               </li>

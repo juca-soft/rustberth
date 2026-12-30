@@ -1,7 +1,7 @@
 import { FolderOpen, GitBranch, Lock, Plus, Search } from "lucide-react";
 import { useState } from "react";
-import { useNavigate } from "react-router";
-import { Button, Card, Skeleton } from "../components/ui";
+import { Link, useNavigate } from "react-router";
+import { Button, Card, Skeleton, Tag } from "../components/ui";
 import { api } from "../lib/api";
 import { ago } from "../lib/format";
 import { useApi } from "../lib/hooks";
@@ -11,12 +11,15 @@ export function NewProject() {
   const [url, setUrl] = useState("");
   const [path, setPath] = useState("");
   const [q, setQ] = useState("");
+  const [all, setAll] = useState(false);
   const repos = useApi(() => api.repos(), []);
-  const noToken = repos.error && repos.error.includes("GitHub não configurado");
+  const github = useApi(api.github, []);
+  const offline = github.data && !github.data.connected && !github.data.fixed_token;
 
   const go = (params: Record<string, string>) => nav(`/new/configure?${new URLSearchParams(params)}`);
 
-  const filtered = (repos.data ?? []).filter((r) => r.full_name.toLowerCase().includes(q.toLowerCase())).slice(0, 8);
+  const matches = (repos.data ?? []).filter((r) => r.full_name.toLowerCase().includes(q.toLowerCase()));
+  const filtered = matches.slice(0, all ? undefined : 8);
 
   return (
     <div className="enter mx-auto max-w-3xl space-y-10">
@@ -49,12 +52,15 @@ export function NewProject() {
         </form>
 
         <Card className="overflow-hidden">
-          {noToken ? (
-            <div className="px-6 py-8 text-sm text-fg2">
-              <p className="font-medium text-fg">Conecte o GitHub para listar seus repositórios</p>
-              <p className="mt-2">
-                Crie um token fine-grained (Contents e Metadata, leitura) e coloque em <code className="font-mono text-fg">[github] token</code> no rustberth.toml. Repositórios públicos funcionam pela URL acima sem token.
-              </p>
+          {offline ? (
+            <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-6 text-sm text-fg2">
+              <div className="min-w-0 flex-1 basis-64">
+                <p className="font-medium text-fg">Conecte o GitHub para escolher da lista</p>
+                <p className="mt-1">Inclui os privados e liga o deploy a cada push. Repositórios públicos também entram pela URL acima.</p>
+              </div>
+              <Button variant="primary" onClick={() => nav("/settings/github")}>
+                Conectar GitHub
+              </Button>
             </div>
           ) : (
             <>
@@ -72,17 +78,44 @@ export function NewProject() {
               ) : (
                 <ul className="divide-y divide-line">
                   {filtered.map((r) => (
-                    <li key={r.full_name} className="flex h-16 items-center gap-3 px-4">
-                      <GitBranch size={16} strokeWidth={1.5} className="text-fg3" />
-                      <span className="truncate font-medium">{r.full_name}</span>
+                    <li key={r.full_name} className="flex min-h-16 items-center gap-3 px-4 py-2">
+                      <GitBranch size={16} strokeWidth={1.5} className="shrink-0 text-fg3 max-sm:hidden" />
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{r.full_name}</span>
+                        {r.projects.length > 0 && (
+                          <span className="mt-1 flex flex-wrap gap-1.5">
+                            {r.projects.map((slug) => (
+                              <Link key={slug} to={`/projects/${slug}`} title="Já importado neste projeto">
+                                <Tag>Já é o projeto {slug}</Tag>
+                              </Link>
+                            ))}
+                          </span>
+                        )}
+                      </span>
                       {r.private && <Lock size={14} strokeWidth={1.5} className="shrink-0 text-fg3" aria-label="Privado" />}
-                      <span className="shrink-0 text-[13px] text-fg3">{ago(r.pushed_at)}</span>
-                      <Button className="ml-auto" size="sm" variant="primary" onClick={() => go({ source: "github", repo: r.clone_url, branch: r.default_branch })}>
+                      <span className="shrink-0 text-[13px] text-fg3 max-sm:hidden">{ago(r.pushed_at)}</span>
+                      <Button className="ml-auto" size="sm" variant={r.projects.length ? "secondary" : "primary"} onClick={() => go({ source: "github", repo: r.clone_url, branch: r.default_branch })}>
                         Importar
                       </Button>
                     </li>
                   ))}
-                  {filtered.length === 0 && <li className="px-6 py-6 text-sm text-fg3">Nenhum repositório encontrado</li>}
+                  {matches.length > filtered.length && (
+                    <li className="px-4 py-2">
+                      <Button size="sm" variant="ghost" onClick={() => setAll(true)}>
+                        Mostrar todos os {matches.length}
+                      </Button>
+                    </li>
+                  )}
+                  {filtered.length === 0 && (
+                    <li className="px-6 py-6 text-sm text-fg2">
+                      Nenhum repositório {q ? `com "${q}"` : "liberado"}.{" "}
+                      {github.data?.app && (
+                        <a href={github.data.app.install_url} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+                          Liberar mais no GitHub
+                        </a>
+                      )}
+                    </li>
+                  )}
                 </ul>
               )}
             </>
