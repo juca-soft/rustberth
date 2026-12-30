@@ -570,7 +570,7 @@ pub async fn backup(cfg: &Config) -> Result<PathBuf> {
     use sqlx::Connection;
     let dir = cfg.data_dir.join("backups");
     std::fs::create_dir_all(&dir)?;
-    let file = dir.join(format!("rustberth-{}-{}.db", updates::CURRENT, chrono::Utc::now().format("%Y%m%dT%H%M%S")));
+    let file = dir.join(format!("rustberth-{}-{}.db", updates::CURRENT, chrono::Utc::now().format("%Y%m%dT%H%M%S%3f")));
     let options = sqlx::sqlite::SqliteConnectOptions::new().filename(cfg.db_path());
     let mut db = sqlx::SqliteConnection::connect_with(&options).await?;
     sqlx::query("VACUUM INTO ?").bind(file.display().to_string()).execute(&mut db).await?;
