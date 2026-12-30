@@ -93,9 +93,10 @@ fn start() -> Result<u8> {
                 return service::dispatch(cfg).map(|()| 0);
             }
             Cmd::Service(ServiceCmd::Install { user }) => {
+                // o PowerShell 5.1 pode pôr um BOM antes do texto
                 let mut password = String::new();
                 std::io::stdin().read_line(&mut password)?;
-                service::install(user, password.trim_end_matches(['\r', '\n']), &std::env::current_exe()?, &config_path)?;
+                service::install(user, password.trim_start_matches('\u{feff}').trim_end_matches(['\r', '\n']), &std::env::current_exe()?, &config_path)?;
                 return Ok(0);
             }
             Cmd::Service(ServiceCmd::Uninstall) => return service::uninstall().map(|()| 0),

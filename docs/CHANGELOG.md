@@ -10,6 +10,7 @@ Corrige a 0.4.0 no Windows, onde o RustBerth não iniciava. No Linux nada muda.
 
 ### Correções
 - **Windows:** o serviço, a CLI e o setup fechavam ao abrir quando o PATH do sistema tinha `%SystemRoot%`, o que é o normal. Projetos, banco e configuração não eram afetados.
+- **Windows:** com o console em UTF-8, o setup não conseguia criar o serviço e dizia que a senha estava errada.
 
 ### Atualizando da 0.4.0 no Windows
 - Como a 0.4.0 não abre, a atualização pelo painel também não. Baixe e execute o `rustberth-setup-0.4.1-x64.exe` ou o `.msi`: o serviço volta com os dados que já estavam lá.

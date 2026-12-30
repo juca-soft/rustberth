@@ -43,6 +43,11 @@ function Wait-Panel($want) {
     & $exe status | Out-Host
     throw "o painel não respondeu com a versão $want (última resposta: $got)"
 }
+# o mesmo script que o setup usa para criar o serviço e a tarefa do agente
+function Register-Rb {
+    $password | powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\..\..\scripts\windows\install.ps1" -User $user -PasswordFromStdin
+    if ($LASTEXITCODE -ne 0) { throw "install.ps1 saiu com $LASTEXITCODE" }
+}
 function Stays-Open($file, [string[]] $with) {
     $p = if ($with) { Start-Process $file -ArgumentList $with -PassThru } else { Start-Process $file -PassThru }
     Start-Sleep 8
@@ -70,8 +75,7 @@ $user = "rbteste"
 $password = "Rb1!" + [Guid]::NewGuid().ToString("N").Substring(0, 12)
 New-LocalUser $user -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
 Add-LocalGroupMember -SID S-1-5-32-544 -Member $user
-$password | powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\..\..\scripts\windows\install.ps1" -User $user -PasswordFromStdin
-if ($LASTEXITCODE -ne 0) { throw "install.ps1 saiu com $LASTEXITCODE" }
+Register-Rb
 Wait-Panel $From
 Write-Host "::endgroup::"
 
@@ -79,6 +83,9 @@ Write-Host "::group::Atualização para a $Version"
 Msi "/i" (Resolve-Path $Msi)
 Wait-Panel $Version
 if ((Get-Service RustBerth).Status -ne "Running") { throw "o serviço não voltou" }
+# o setup desta versão recria o serviço
+Register-Rb
+Wait-Panel $Version
 Write-Host "::endgroup::"
 
 Write-Host "::group::CLI"

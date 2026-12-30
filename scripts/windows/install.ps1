@@ -33,6 +33,8 @@ if (-not (Test-Path $cfg)) { throw "Não achei $cfg (rode: rustberth setup)" }
 $fullUser = if ($User -like "*\*") { $User } else { "$env:COMPUTERNAME\$User" }
 # acentos na senha: sem isto o PowerShell 5.1 os troca por "?"
 $OutputEncoding = New-Object System.Text.UTF8Encoding $false
+# com o console em UTF-8, o PowerShell 5.1 poria uma marca (BOM) antes da senha
+try { [Console]::InputEncoding = $OutputEncoding } catch { Write-Verbose "sem console: $_" }
 if ($PasswordFromStdin) {
     $reader = New-Object IO.StreamReader([Console]::OpenStandardInput(), $OutputEncoding)
     $typed = $reader.ReadLine()
