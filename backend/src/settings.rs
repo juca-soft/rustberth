@@ -3,6 +3,7 @@
 use crate::{config::Config, repo};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use sqlx::SqlitePool;
 
 pub const DEFAULT_RETENTION_DAYS: u64 = 30;
@@ -22,6 +23,9 @@ pub struct Settings {
     /// Instalar a versão nova sozinho, na hora escolhida (hora local do servidor).
     pub auto_update: bool,
     pub auto_update_hour: u8,
+    /// Um backup por dia do banco, da chave e do rustberth.toml.
+    pub auto_backup: bool,
+    pub backup_keep: u32,
 }
 
 pub async fn load(db: &SqlitePool, cfg: &Config) -> Result<Settings> {
@@ -40,7 +44,28 @@ pub async fn load(db: &SqlitePool, cfg: &Config) -> Result<Settings> {
         update_check: flag(repo::get_setting(db, "update_check").await?, true),
         auto_update: flag(repo::get_setting(db, "auto_update").await?, false),
         auto_update_hour: repo::get_setting(db, "auto_update_hour").await?.and_then(|v| v.parse().ok()).unwrap_or(4),
+        auto_backup: flag(repo::get_setting(db, "auto_backup").await?, true),
+        backup_keep: repo::get_setting(db, "backup_keep").await?.and_then(|v| v.parse().ok()).unwrap_or(7),
     })
+}
+
+/// Muda só os campos enviados e devolve o resultado. `Err` de dentro traz a mensagem para a pessoa.
+pub async fn merge(db: &SqlitePool, cfg: &Config, changes: Map<String, Value>) -> Result<std::result::Result<Settings, String>> {
+    let mut all = serde_json::to_value(load(db, cfg).await?)?;
+    for (k, v) in changes {
+        if all.get(&k).is_none() {
+            return Ok(Err(format!("configuração desconhecida: {k}")));
+        }
+        all[k] = v;
+    }
+    let s: Settings = match serde_json::from_value(all) {
+        Ok(s) => s,
+        Err(e) => return Ok(Err(format!("configuração inválida: {e}"))),
+    };
+    if let Err(e) = save(db, s).await? {
+        return Ok(Err(e));
+    }
+    Ok(Ok(load(db, cfg).await?))
 }
 
 /// Valida e grava. `Err` traz a mensagem para a pessoa.
@@ -69,11 +94,16 @@ pub async fn save(db: &SqlitePool, s: Settings) -> Result<std::result::Result<()
     if s.auto_update_hour > 23 {
         return Ok(Err("a hora da atualização deve ficar entre 0 e 23".into()));
     }
+    if !(1..=90).contains(&s.backup_keep) {
+        return Ok(Err("guarde de 1 a 90 backups".into()));
+    }
     let flag = |b: bool| Some(if b { "1" } else { "0" });
     repo::set_setting(db, "server_name", Some(name)).await?;
     repo::set_setting(db, "update_check", flag(s.update_check || s.auto_update)).await?;
     repo::set_setting(db, "auto_update", flag(s.auto_update)).await?;
     repo::set_setting(db, "auto_update_hour", Some(&s.auto_update_hour.to_string())).await?;
+    repo::set_setting(db, "auto_backup", flag(s.auto_backup)).await?;
+    repo::set_setting(db, "backup_keep", Some(&s.backup_keep.to_string())).await?;
     // vazio é gravado: vale mais que o do rustberth.toml
     repo::set_setting(db, "public_url", Some(public_url.as_deref().unwrap_or(""))).await?;
     repo::set_setting(db, "preview_domain", preview.as_deref()).await?;

@@ -136,3 +136,33 @@ pub async fn save_user(State(st): State<AppState>, headers: HeaderMap, Json(c): 
     repo::save_user(&st.db, &c.username, &auth::hash(c.password).await?).await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+#[derive(Deserialize)]
+pub struct TicketBody {
+    /// Página do painel que abre depois de entrar.
+    #[serde(default)]
+    pub next: Option<String>,
+}
+
+/// Link que entra sem senha, uma vez, por um minuto. Só com o token da instalação: quem o tem já
+/// controla o servidor.
+pub async fn create_ticket(State(st): State<AppState>, headers: HeaderMap, Json(b): Json<TicketBody>) -> ApiResult<Json<Value>> {
+    if !super::has_admin_token(&st, &headers) {
+        return Err(ApiError::Unauthorized);
+    }
+    let user = repo::first_user(&st.db).await?.ok_or_else(|| ApiError::Conflict("crie o administrador antes, com `rustberth link`".into()))?;
+    // só caminho do próprio painel
+    let next = b.next.filter(|n| n.starts_with('/') && !n.starts_with("//") && !n.contains('\\')).unwrap_or_else(|| "/".into());
+    Ok(Json(json!({ "path": format!("/api/auth/ticket/{}", st.tickets.create(user, next)) })))
+}
+
+pub async fn use_ticket(State(st): State<AppState>, headers: HeaderMap, axum::extract::Path(code): axum::extract::Path<String>) -> ApiResult<impl IntoResponse> {
+    use axum::http::header::{CACHE_CONTROL, REFERRER_POLICY};
+    let safe = [(CACHE_CONTROL, "no-store"), (REFERRER_POLICY, "no-referrer")];
+    // vencido ou já usado: cai na tela de entrada
+    let Some((user, next)) = st.tickets.take(&code) else {
+        return Ok((safe, axum::response::Redirect::to("/")).into_response());
+    };
+    let cookie = auth::open_session(&st.db, &user, auth::is_https(&headers)).await?;
+    Ok((safe, AppendHeaders([(SET_COOKIE, cookie)]), axum::response::Redirect::to(&next)).into_response())
+}

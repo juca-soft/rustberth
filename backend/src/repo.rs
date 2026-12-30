@@ -602,6 +602,11 @@ pub async fn count_users(db: &SqlitePool) -> sqlx::Result<i64> {
     sqlx::query_scalar("SELECT COUNT(*) FROM users").fetch_one(db).await
 }
 
+/// Id do usuário mais antigo: o administrador criado na instalação.
+pub async fn first_user(db: &SqlitePool) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT id FROM users ORDER BY created_at, rowid LIMIT 1").fetch_optional(db).await
+}
+
 /// (id, hash da senha)
 pub async fn find_user(db: &SqlitePool, username: &str) -> sqlx::Result<Option<(String, String)>> {
     sqlx::query_as("SELECT id, password_hash FROM users WHERE username = ?").bind(username).fetch_optional(db).await

@@ -18,7 +18,9 @@
 param(
     [Parameter(Mandatory)] [string] $User,
     [string] $Exe = "$env:ProgramFiles\RustBerth\rustberth.exe",
-    [string] $Config = "$env:ProgramData\RustBerth\rustberth.toml"
+    [string] $Config = "$env:ProgramData\RustBerth\rustberth.toml",
+    # O setup com janela manda a senha pela entrada padrão, em UTF-8.
+    [switch] $PasswordFromStdin
 )
 
 $ErrorActionPreference = "Stop"
@@ -29,7 +31,16 @@ if (-not (Test-Path $exe)) { throw "Não achei $exe" }
 if (-not (Test-Path $cfg)) { throw "Não achei $cfg (rode: rustberth setup)" }
 
 $fullUser = if ($User -like "*\*") { $User } else { "$env:COMPUTERNAME\$User" }
-$cred = Get-Credential -UserName $fullUser -Message "Senha do usuário $fullUser (para o serviço rodar sem logon)"
+# acentos na senha: sem isto o PowerShell 5.1 os troca por "?"
+$OutputEncoding = New-Object System.Text.UTF8Encoding $false
+if ($PasswordFromStdin) {
+    $reader = New-Object IO.StreamReader([Console]::OpenStandardInput(), $OutputEncoding)
+    $typed = $reader.ReadLine()
+    if (-not $typed) { throw "A senha está vazia. O Windows não roda serviço com usuário sem senha." }
+    $cred = New-Object PSCredential($fullUser, (ConvertTo-SecureString $typed -AsPlainText -Force))
+} else {
+    $cred = Get-Credential -UserName $fullUser -Message "Senha do usuário $fullUser (para o serviço rodar sem logon)"
+}
 
 # Reinicia sozinho se cair, sem limite de tempo de execução.
 $settings = New-ScheduledTaskSettingsSet `

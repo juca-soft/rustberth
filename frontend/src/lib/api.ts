@@ -176,6 +176,8 @@ export interface ServerSettings {
   auto_update: boolean;
   /** Hora local do servidor, de 0 a 23. */
   auto_update_hour: number;
+  auto_backup: boolean;
+  backup_keep: number;
 }
 
 export interface CloudflareStatus {

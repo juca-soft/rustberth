@@ -1,19 +1,15 @@
-//! `rustberth doctor` (diagnóstico) e `rustberth setup` (instala o que falta).
-//!
-//! - Linux (Debian/Ubuntu): git, Python, Docker e cloudflared pelo apt; o serviço é do systemd.
-//! - Windows: Git, Python e cloudflared pelo winget (instalando o próprio winget no Server 2022
-//!   se faltar); WSL2 + Docker Engine; serviço do Windows e agente no logon.
-//! - Nos dois: Node.js, pnpm, Go e Rust em versões fixas (ver `toolchains`).
-//!
-//! Rodar o setup de novo é seguro: cada passo confere antes se já está feito. Um passo que falha
-//! não impede os outros, e o relatório final diz o que faltou e como corrigir.
+//! `rustberth doctor` (diagnóstico) e a face de terminal do `rustberth setup` (o motor está em
+//! `installer`).
 
-use crate::config::{self, Config};
+use crate::{
+    config::{self, Config},
+    installer,
+};
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
 use std::{
     io::{BufRead, Write},
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Stdio},
 };
 
@@ -47,7 +43,7 @@ pub fn engine_version(command: &[String]) -> Option<String> {
 }
 
 /// Executa e devolve a primeira linha da saída, se o comando existir e der certo.
-fn probe(program: &str, args: &[&str]) -> Option<String> {
+pub fn probe(program: &str, args: &[&str]) -> Option<String> {
     let mut c = Command::new(program);
     c.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
@@ -159,17 +155,17 @@ pub fn doctor(cfg: Option<&Config>) -> Vec<Check> {
     }
     checks.extend(service_check());
 
-    #[cfg(windows)]
-    {
-        let wg = probe("winget", &["--version"]);
-        checks.push(Check::new("winget", wg.is_some(), wg.unwrap_or_else(missing), "instalar dependências pelo setup", SETUP));
+    if let Some(free) = free_space(&cfg.map_or_else(config::system_data_dir, |c| c.data_dir.clone())) {
+        let detail = format!("{:.1} GB livres", free as f64 / 1e9);
+        checks.push(Check::new("disco", free >= 2_000_000_000, detail, "builds e versões guardadas", "apague projetos parados ou aumente o disco. `docker system prune` libera imagens antigas"));
     }
+    checks.extend(permission_check(cfg));
 
     checks
 }
 
 /// A porta está livre ou é o próprio RustBerth?
-fn port_check(name: &'static str, addr: &str, key: &str, needed_for: &'static str, panel: bool) -> Check {
+pub fn port_check(name: &'static str, addr: &str, key: &str, needed_for: &'static str, panel: bool) -> Check {
     let free = std::net::TcpListener::bind(addr).is_ok();
     let ours = !free
         && std::net::TcpStream::connect(addr)
@@ -194,41 +190,100 @@ fn port_check(name: &'static str, addr: &str, key: &str, needed_for: &'static st
 
 /// Só aparece quando o serviço está instalado.
 fn service_check() -> Option<Check> {
-    let (exists, active, fix) = if cfg!(windows) {
-        let out = probe("powershell.exe", &["-NoProfile", "-Command", "(Get-Service RustBerth -ErrorAction Stop).Status"]);
-        (out.is_some(), out.as_deref() == Some("Running"), "`Start-Service RustBerth`; o motivo fica em %ProgramData%\\RustBerth\\data\\logs\\rustberth.log")
-    } else {
-        let exists = probe("systemctl", &["cat", "rustberth"]).is_some();
-        (exists, probe("systemctl", &["is-active", "rustberth"]).is_some(), "`sudo systemctl start rustberth`; o motivo aparece em `journalctl -u rustberth -n 50`")
-    };
-    exists.then(|| Check::new("serviço", active, if active { "ativo" } else { "parado" }.into(), "iniciar com o sistema", fix).required())
+    let s = crate::svc::state();
+    let fix = "rode `rustberth service start` como administrador; se ele parar de novo, `rustberth logs --server` mostra o motivo";
+    s.installed.then(|| Check::new("serviço", s.active, if s.active { "ativo" } else { "parado" }.into(), "iniciar com o sistema", fix).required())
 }
 
-pub fn print_doctor(checks: &[Check]) {
-    println!();
+/// O rustberth.toml guarda o token de administrador: outros usuários não podem lê-lo.
+fn permission_check(cfg: Option<&Config>) -> Option<Check> {
+    cfg?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let path = config::system_config_path();
+        let open = std::fs::metadata(&path).ok()?.permissions().mode() & 0o007 != 0;
+        let detail = if open { format!("qualquer usuário lê {}", path.display()) } else { "configuração fechada para outros usuários".into() };
+        Some(Check::new("permissões", !open, detail, "proteger o token de administrador", "rode `sudo rustberth setup --only permissoes`"))
+    }
+    #[cfg(windows)]
+    None
+}
+
+/// Espaço livre no disco que guarda `path`, que pode ainda não existir.
+pub fn free_space(path: &Path) -> Option<u64> {
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let disk = disks.iter().flat_map(|d| d.iter()).filter(|d| path.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len())?;
+    Some(disk.available_space())
+}
+
+/// GET simples na própria máquina, sem depender do tokio.
+fn local_get(url: &str, path: &str) -> Option<serde_json::Value> {
+    use std::io::Read;
+    let addr = url.strip_prefix("http://")?;
+    let addr = std::net::ToSocketAddrs::to_socket_addrs(addr).ok()?.next()?;
+    let mut s = std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(2)).ok()?;
+    s.set_read_timeout(Some(std::time::Duration::from_secs(3))).ok()?;
+    s.write_all(format!("GET {path} HTTP/1.0\r\nHost: {addr}\r\n\r\n").as_bytes()).ok()?;
+    let mut buf = String::new();
+    let _ = s.read_to_string(&mut buf);
+    serde_json::from_str(buf.split_once("\r\n\r\n")?.1).ok()
+}
+
+/// Versão do RustBerth que responde em `url`.
+pub fn panel_version(url: &str) -> Option<String> {
+    Some(local_get(url, "/api/health")?["version"].as_str()?.to_string())
+}
+
+/// Falta criar o administrador? `None`: o painel não respondeu.
+pub fn first_access(url: &str) -> Option<bool> {
+    local_get(url, "/api/auth/state")?["setup_required"].as_bool()
+}
+
+/// HTTPS dos endereços publicados: responde e o certificado é válido?
+pub async fn certificate_checks(hosts: Vec<String>) -> Vec<Check> {
+    let Ok(http) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(8)).redirect(reqwest::redirect::Policy::none()).build() else {
+        return vec![];
+    };
+    let jobs = hosts.into_iter().take(20).map(|h| {
+        let http = http.clone();
+        async move {
+            let r = http.head(format!("https://{h}")).send().await;
+            let (ok, detail) = match r {
+                Ok(_) => (true, format!("{h} — certificado válido")),
+                Err(e) => {
+                    let text = format!("{:#}", anyhow::Error::from(e));
+                    let why = if text.contains("certificate") { "certificado inválido" } else { "não respondeu por HTTPS" };
+                    (false, format!("{h} — {why}"))
+                }
+            };
+            Check::new("certificado", ok, detail, "acesso por HTTPS", "confira o DNS e a rota do túnel na Cloudflare e, no painel, tente publicar o domínio de novo")
+        }
+    });
+    futures::future::join_all(jobs).await
+}
+
+/// O proxy dos domínios está atendendo?
+pub fn proxy_running(addr: &str) -> bool {
+    let c = port_check("proxy", addr, "proxy_listen", "", false);
+    c.ok && c.detail.ends_with("rodando")
+}
+
+pub fn doctor_text(checks: &[Check]) -> String {
+    let mut o = String::from("\n");
     for c in checks {
         let mark = if c.ok { "✓" } else if c.required { "✗" } else { "–" };
-        println!("  {mark} {:<12} {:<55} ({})", c.name, c.detail, c.needed_for);
+        o += &format!("  {mark} {:<12} {:<55} ({})\n", c.name, c.detail, c.needed_for);
         if let Some(fix) = &c.fix {
-            println!("      ↳ {fix}");
+            o += &format!("      ↳ {fix}\n");
         }
     }
-    println!();
+    o
 }
 
-// ---------------------------------------------------------------- setup
+// ---------------------------------------------------------------- setup no terminal
 
-pub struct SetupOpts {
-    pub yes: bool,
-    pub tunnel_token: Option<String>,
-    pub config_path: PathBuf,
-}
-
-fn ask(question: &str, default_yes: bool, opts: &SetupOpts) -> bool {
-    if opts.yes {
-        println!("{question} [auto: sim]");
-        return true;
-    }
+fn ask(question: &str, default_yes: bool) -> bool {
     let hint = if default_yes { "[S/n]" } else { "[s/N]" };
     print!("{question} {hint} ");
     let _ = std::io::stdout().flush();
@@ -243,10 +298,7 @@ fn ask(question: &str, default_yes: bool, opts: &SetupOpts) -> bool {
     }
 }
 
-fn ask_text(question: &str, opts: &SetupOpts) -> Option<String> {
-    if opts.yes {
-        return None;
-    }
+fn ask_text(question: &str) -> Option<String> {
     print!("{question} ");
     let _ = std::io::stdout().flush();
     let mut line = String::new();
@@ -255,104 +307,33 @@ fn ask_text(question: &str, opts: &SetupOpts) -> Option<String> {
     (!t.is_empty()).then_some(t)
 }
 
-/// Roda um comando mostrando a saída; falha se o código de saída não for 0.
-fn run(program: &str, args: &[&str]) -> Result<()> {
-    println!("  $ {program} {}", args.join(" "));
-    let st = Command::new(program).args(args).status().with_context(|| format!("executando {program}"))?;
-    if !st.success() {
-        bail!("{program} terminou com {st}");
+/// Espera o painel subir e diz se falta criar o administrador.
+pub fn wait_first_access(url: &str) -> Option<bool> {
+    for _ in 0..30 {
+        if let Some(first) = first_access(url) {
+            return Some(first);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
     }
-    Ok(())
-}
-
-fn find<'a>(checks: &'a [Check], name: &str) -> &'a Check {
-    checks.iter().find(|c| c.name == name).expect("check existe")
-}
-
-/// O que deu errado no setup, para o relatório do fim.
-#[derive(Default)]
-struct Report {
-    failed: Vec<(String, String, String)>,
-}
-
-impl Report {
-    /// Roda um passo. A falha entra no relatório com a forma de corrigir, e o setup continua.
-    fn step(&mut self, name: &str, fix: &str, f: impl FnOnce() -> Result<()>) -> bool {
-        println!("\n▸ {name}");
-        match f() {
-            Ok(()) => true,
-            Err(e) => {
-                println!("  ✗ {e:#}");
-                self.failed.push((name.into(), format!("{e:#}"), fix.into()));
-                false
-            }
-        }
-    }
-
-    fn print(&self) {
-        if self.failed.is_empty() {
-            println!("✓ Todos os passos terminaram sem erro.");
-            return;
-        }
-        println!("✗ {} passo(s) falharam:", self.failed.len());
-        for (name, why, fix) in &self.failed {
-            println!("  • {name}\n      motivo: {why}\n      como corrigir: {fix}");
-        }
-        println!("  Depois de corrigir, rode o setup de novo: o que já está pronto é pulado.");
-    }
-}
-
-/// Node, pnpm, Go e Rust em versões fixas, na pasta de dados.
-fn install_toolchains(opts: &SetupOpts, checks: &[Check], report: &mut Report) {
-    let Ok(cfg) = Config::load(&opts.config_path) else { return };
-    let root = cfg.toolchains_dir();
-    crate::toolchains::prepend_path(&root);
-    let tc = crate::toolchains::Toolchains::new(root, reqwest::Client::new());
-    let rt = tokio::runtime::Handle::current();
-    for (id, default) in [("node", true), ("pnpm", true), ("go", false), ("rust", false)] {
-        let tool = crate::toolchains::tool(id).expect("ferramenta existe");
-        if find(checks, id).ok || tc.installed(id).is_some() {
-            continue;
-        }
-        // Go e Rust só fazem falta fora de container: no --yes ficam para o painel
-        let wanted = if opts.yes { default } else { ask(&format!("Instalar {} {}?", tool.name, tool.pinned), default, opts) };
-        if wanted {
-            report.step(&format!("{} {}", tool.name, tool.pinned), "tente de novo em Configurações › Ferramentas, no painel", || {
-                rt.block_on(tc.install(tool, tool.pinned))
-            });
-        }
-    }
+    None
 }
 
 /// Endereço do painel e, enquanto não há administrador, o link com o código do primeiro acesso.
-/// Devolve o link quando falta o primeiro acesso.
-pub async fn print_link(cfg: &Config) -> Option<String> {
+pub fn link_text(cfg: &Config) -> String {
     let base = cfg.local_url();
-    let http = reqwest::Client::builder().no_proxy().build().unwrap_or_default();
-    let mut state = None;
-    for _ in 0..30 {
-        if let Ok(r) = http.get(format!("{base}/api/auth/state")).send().await {
-            state = r.json::<serde_json::Value>().await.ok();
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-    }
-    let Some(state) = state else {
-        println!("O RustBerth não respondeu em {base}. Veja `rustberth doctor`.");
-        return None;
+    let Some(first) = first_access(&base) else {
+        return format!("O RustBerth não respondeu em {base}. Veja `rustberth status`.");
     };
     let port = cfg.listen.rsplit(':').next().unwrap_or("29100");
-    let first = state["setup_required"] == true;
     let link = if first { crate::auth::setup_link(cfg) } else { base };
-    println!("\n  {}\n\n    {link}\n", if first { "Abra no navegador para criar o administrador e configurar o servidor:" } else { "Painel:" });
+    let mut o = format!("\n  {}\n\n    {link}\n", if first { "Abra no navegador para criar o administrador e configurar o servidor:" } else { "Painel:" });
     if first {
-        println!("  Código do primeiro acesso: {}", crate::auth::setup_code(&cfg.auth.admin_token));
+        o += &format!("\n  Código do primeiro acesso: {}", crate::auth::setup_code(&cfg.auth.admin_token));
     }
     if cfg.listen.starts_with("127.") && !cfg!(windows) {
-        println!("  De outro computador, abra antes um túnel SSH e use o mesmo link:\n    ssh -L {port}:127.0.0.1:{port} usuario@este-servidor");
+        o += &format!("\n  De outro computador, abra antes um túnel SSH e use o mesmo link:\n    ssh -L {port}:127.0.0.1:{port} usuario@este-servidor");
     }
-    println!();
-    first.then_some(link)
+    o
 }
 
 /// Pede a senha duas vezes, sem mostrar.
@@ -383,52 +364,78 @@ pub async fn save_user(cfg: &Config, username: &str, password: &str) -> Result<(
     Ok(())
 }
 
-pub fn setup(opts: SetupOpts) -> Result<()> {
-    #[cfg(unix)]
-    if unsafe { libc::geteuid() } != 0 {
-        bail!("rode com sudo: sudo rustberth setup");
+/// Mostra o andamento no terminal.
+struct Terminal;
+
+impl installer::Sink for Terminal {
+    fn emit(&self, event: &installer::Event) {
+        use installer::{Event, State};
+        match event {
+            Event::Log { line } => println!("{line}"),
+            Event::Item(i) if i.state == State::Ok => {}
+            Event::Item(i) => println!("  – {}: {}", i.name, i.detail),
+            _ => {}
+        }
     }
+}
+
+pub fn plan_text(plan: &installer::Plan) -> String {
+    use installer::State;
+    let mut o = format!("\n{}\n\n", plan.os);
+    for i in &plan.items {
+        let mark = match i.state {
+            State::Ok => "✓",
+            State::Reboot => "⟳",
+            _ if i.required => "✗",
+            _ => "–",
+        };
+        let found = i.installed.as_deref().unwrap_or(&i.detail);
+        o += &format!("  {mark} {:<30} {found}\n", i.name);
+        if i.installed.is_some() && i.todo() {
+            o += &format!("      {} (esperado: {})\n", i.detail, i.expected);
+        }
+    }
+    o
+}
+
+/// `rustberth setup`: pergunta o que instalar e segue o motor. Roda fora das threads do tokio.
+pub fn setup(config_path: &Path, mut options: installer::Options, yes: bool) -> Result<installer::Summary> {
     println!("RustBerth setup — verificando o sistema…");
-    let cfg = Config::load(&opts.config_path).ok();
-    let checks = doctor(cfg.as_ref());
-    print_doctor(&checks);
-
-    let mut report = Report::default();
-    #[cfg(unix)]
-    linux::setup(&opts, &checks, &mut report)?;
-    #[cfg(windows)]
-    windows::setup(&opts, &checks, &mut report)?;
-    println!("\nVerificação (programas recém-instalados podem só aparecer num terminal novo):");
-    let cfg = Config::load(&opts.config_path).ok();
-    print_doctor(&doctor(cfg.as_ref()));
-    report.print();
-    if let Some(cfg) = &cfg {
-        let link = tokio::runtime::Handle::current().block_on(print_link(cfg));
-        #[cfg(windows)]
-        if let Some(link) = link.filter(|_| !opts.yes) {
-            let _ = Command::new("rundll32").args(["url.dll,FileProtocolHandler", &link]).spawn();
+    let plan = installer::Engine::new(config_path, installer::Options::default(), &Terminal).check();
+    println!("{}", plan_text(&plan));
+    if !yes {
+        for i in plan.items.iter().filter(|i| i.todo() && (options.only.is_empty() || options.only.iter().any(|o| o == i.id))) {
+            if i.needs == Some("tunnel_token") {
+                if options.tunnel_token.is_none() {
+                    options.tunnel_token = ask_text("Token do túnel da Cloudflare (Zero Trust › Networks › Tunnels), Enter para pular:");
+                }
+            } else if !i.required && !ask(&format!("Instalar {}? ({})", i.name, i.expected), true) {
+                options.skip.push(i.id.into());
+            }
         }
-        #[cfg(not(windows))]
-        let _ = link;
+        if options.password.is_none() && plan.items.iter().any(|i| i.needs == Some("password") && i.todo()) {
+            println!("O serviço roda com o seu usuário do Windows, mesmo sem ninguém logado.");
+            options.password = rpassword::prompt_password("Senha dele: ").ok().filter(|p| !p.is_empty());
+        }
     }
-    if !report.failed.is_empty() {
-        bail!("o setup terminou com pendências (veja acima)");
+    let done = installer::Engine::new(config_path, options, &Terminal).apply();
+    println!();
+    if done.failed.is_empty() {
+        println!("✓ Todos os passos terminaram sem erro.");
+    } else {
+        println!("✗ {} item(ns) com pendência:", done.failed.len());
+        for f in &done.failed {
+            println!("  • {}\n      motivo: {}\n      como corrigir: {}\n      tentar só este: rustberth setup --only {}", f.name, f.error, f.fix, f.id);
+        }
     }
-    Ok(())
+    if done.reboot {
+        println!("⟳ Reinicie o Windows. O setup continua sozinho no próximo logon.");
+    }
+    println!("  Log: {}", done.log);
+    Ok(done)
 }
 
-fn tunnel(token: &str, report: &mut Report) {
-    report.step("Túnel da Cloudflare", "confira o token no painel Zero Trust e rode o setup de novo", || {
-        // sem o `run`: ele mostraria o token na tela
-        let st = Command::new("cloudflared").args(["service", "install", token]).status().context("executando cloudflared")?;
-        if !st.success() {
-            bail!("cloudflared service install terminou com {st}");
-        }
-        Ok(())
-    });
-}
-
-fn ensure_config(path: &Path, data_dir: &Path) -> Result<()> {
+pub fn ensure_config(path: &Path, data_dir: &Path) -> Result<()> {
     if path.exists() {
         return Ok(());
     }
@@ -438,247 +445,23 @@ fn ensure_config(path: &Path, data_dir: &Path) -> Result<()> {
     std::fs::create_dir_all(data_dir)?;
     std::fs::write(path, config::template(data_dir))?;
     crate::crypto::SecretBox::load_or_create(&data_dir.join("master.key"))?;
-    println!("  ✓ configuração criada em {}", path.display());
     Ok(())
 }
 
-// ---------------------------------------------------------------- Linux
 
-#[cfg(unix)]
-mod linux {
-    use super::*;
-
-    fn arch() -> &'static str {
-        if cfg!(target_arch = "aarch64") {
-            "arm64"
-        } else {
-            "amd64"
-        }
-    }
-
-    fn apt(packages: &[&str]) -> Result<()> {
-        let mut args = vec!["install", "-y"];
-        args.extend(packages);
-        run("apt-get", &args)
-    }
-
-    pub fn setup(opts: &SetupOpts, checks: &[Check], report: &mut Report) -> Result<()> {
-        if probe("apt-get", &["--version"]).is_none() {
-            bail!("este setup automático cobre Debian e Ubuntu (apt). Instale à mão: git, python3-venv, docker e cloudflared");
-        }
-        std::env::set_var("DEBIAN_FRONTEND", "noninteractive");
-        let has_docker = probe("docker", &["--version"]).is_some() || probe("podman", &["--version"]).is_some();
-        let needs_apt = !find(checks, "git").ok || !find(checks, "python").ok || !has_docker || !find(checks, "cloudflared").ok;
-        if needs_apt {
-            report.step("Atualizar a lista de pacotes", "confira a internet e rode `sudo apt-get update`", || run("apt-get", &["update"]));
-        }
-
-        if !find(checks, "git").ok || !find(checks, "python").ok {
-            report.step("Git e Python", "`sudo apt install git python3 python3-venv`", || {
-                apt(&["git", "python3", "python3-venv", "ca-certificates", "curl"])
-            });
-        }
-
-        // Um engine que já existe não é trocado, mesmo que não tenha respondido.
-        if !has_docker && ask("Instalar o Docker Engine? Necessário para projetos em container.", true, opts) {
-            report.step("Docker Engine", "`sudo apt install docker.io` ou siga https://docs.docker.com/engine/install", || apt(&["docker.io"]));
-        }
-        if probe("docker", &["--version"]).is_some() {
-            if probe("systemctl", &["is-active", "docker"]).is_none() {
-                report.step("Ligar o Docker", "`sudo systemctl enable --now docker`", || run("systemctl", &["enable", "--now", "docker"]));
-            }
-            if probe("docker", &["compose", "version"]).is_none() {
-                // o nome do pacote muda entre Ubuntu, repositório da Docker e Debian
-                report.step("Docker Compose", "`sudo apt install docker-compose-v2` (ou docker-compose-plugin)", || {
-                    apt(&["docker-compose-v2"]).or_else(|_| apt(&["docker-compose-plugin"])).or_else(|_| apt(&["docker-compose"]))
-                });
-            }
-        }
-        // o serviço roda como `rustberth`: precisa do grupo docker
-        if probe("getent", &["group", "docker"]).is_some() && probe("id", &["rustberth"]).is_some() {
-            report.step("Acesso do serviço ao Docker", "`sudo usermod -aG docker rustberth`", || {
-                run("usermod", &["-aG", "docker", "rustberth"])
-            });
-        }
-
-        report.step("Configuração", "confira a permissão da pasta /etc/rustberth", || {
-            ensure_config(&opts.config_path, &config::system_data_dir())
-        });
-        install_toolchains(opts, checks, report);
-        // instalado como root; quem usa e atualiza é o serviço
-        if let Ok(cfg) = Config::load(&opts.config_path) {
-            let dir = cfg.toolchains_dir();
-            if dir.exists() && probe("id", &["rustberth"]).is_some() {
-                report.step("Permissões das ferramentas", "`sudo chown -R rustberth: <dados>/toolchains`", || {
-                    run("chown", &["-R", "rustberth:rustberth", &dir.display().to_string()])
-                });
-            }
-        }
-
-        if !find(checks, "cloudflared").ok && ask("Instalar o cloudflared (Cloudflare Tunnel)?", true, opts) {
-            report.step("cloudflared", "baixe o .deb em https://github.com/cloudflare/cloudflared/releases", || {
-                let url = format!("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-{}.deb", arch());
-                // pasta criada na hora: um nome fixo em /tmp poderia ser trocado por outro usuário
-                let dir = std::env::temp_dir().join(format!("rustberth-{}", uuid::Uuid::new_v4()));
-                std::fs::create_dir(&dir)?;
-                let file = dir.join("cloudflared.deb").display().to_string();
-                let r = run("curl", &["-fsSL", "-o", &file, &url]).and_then(|_| apt(&[&file]));
-                let _ = std::fs::remove_dir_all(&dir);
-                r
-            });
-        }
-        if probe("systemctl", &["is-enabled", "cloudflared"]).is_some() {
-            if opts.tunnel_token.is_some() {
-                println!("\n  o túnel já está instalado: para trocar o token, rode `sudo cloudflared service uninstall` e o setup de novo");
-            }
-        } else {
-            let token = opts.tunnel_token.clone().or_else(|| {
-                ask_text("Token do túnel da Cloudflare (Zero Trust › Networks › Tunnels), Enter para pular:", opts)
-            });
-            if let Some(t) = token {
-                tunnel(&t, report);
-            }
-        }
-
-        if probe("systemctl", &["cat", "rustberth"]).is_some() {
-            report.step("Serviço do RustBerth", "`journalctl -u rustberth -n 50` mostra o motivo", || {
-                run("systemctl", &["enable", "rustberth"])?;
-                run("systemctl", &["restart", "rustberth"])
-            });
-        }
-        Ok(())
-    }
-}
-
-// ---------------------------------------------------------------- Windows
-
+/// Abre o setup do terminal como administrador, numa janela nova.
 #[cfg(windows)]
-mod windows {
-    use super::*;
-
-    const INSTALL_PS1: &str = include_str!("../../scripts/windows/install.ps1");
-
-    fn is_admin() -> bool {
-        probe("net", &["session"]).is_some()
+pub fn elevate_setup(config_path: &Path) -> Result<()> {
+    println!("Pedindo permissão de administrador…");
+    let q = |p: &Path| p.display().to_string().replace('\'', "''");
+    let script = format!(
+        "Start-Process -FilePath '{}' -ArgumentList 'setup','--config','\"{}\"' -Verb RunAs",
+        q(&std::env::current_exe()?),
+        q(config_path)
+    );
+    let st = Command::new("powershell.exe").args(["-NoProfile", "-Command", &script]).status()?;
+    if !st.success() {
+        bail!("a permissão de administrador foi negada");
     }
-
-    fn powershell(script: &str) -> Result<()> {
-        run("powershell.exe", &["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script])
-    }
-
-    fn winget_install(id: &str) -> Result<()> {
-        let base = ["install", "--id", id, "-e", "--silent", "--accept-package-agreements", "--accept-source-agreements"];
-        // nem todo pacote tem instalador "machine"; se falhar, tenta o padrão do pacote
-        let mut machine = base.to_vec();
-        machine.extend(["--scope", "machine"]);
-        run("winget", &machine).or_else(|_| run("winget", &base))
-    }
-
-    fn ensure_winget() -> Result<()> {
-        if probe("winget", &["--version"]).is_some() {
-            return Ok(());
-        }
-        println!("  winget não encontrado — instalando (Windows Server 2022 não traz por padrão)…");
-        powershell(
-            "Install-PackageProvider -Name NuGet -Force | Out-Null; \
-             Install-Module -Name Microsoft.WinGet.Client -Force -Repository PSGallery | Out-Null; \
-             Repair-WinGetPackageManager -AllUsers",
-        )?;
-        if probe("winget", &["--version"]).is_none() {
-            bail!("não consegui instalar o winget. Instale o 'App Installer' manualmente e rode o setup de novo.");
-        }
-        Ok(())
-    }
-
-    fn wsl_has_distro(name: &str) -> bool {
-        probe("wsl", &["-l", "-q"]).is_some()
-            && Command::new("wsl")
-                .args(["-l", "-q"])
-                .output()
-                .map(|o| String::from_utf8_lossy(&o.stdout).replace('\0', "").lines().any(|l| l.trim() == name))
-                .unwrap_or(false)
-    }
-
-    pub fn setup(opts: &SetupOpts, checks: &[Check], report: &mut Report) -> Result<()> {
-        if !is_admin() {
-            println!("Pedindo permissão de administrador…");
-            let exe = std::env::current_exe()?;
-            powershell(&format!(
-                "Start-Process -FilePath '{}' -ArgumentList 'setup','--config','\"{}\"' -Verb RunAs",
-                exe.display(),
-                opts.config_path.display()
-            ))?;
-            std::process::exit(0);
-        }
-        let user = std::env::var("USERNAME").unwrap_or_default();
-        println!("Instalando para o usuário {user}. Ele será o dono dos processos, do WSL e do serviço.");
-        println!("(Para RPA, faça login com o usuário dedicado — ex.: rpa — antes de rodar o setup.)\n");
-
-        let store = "instale o 'App Installer' pela Microsoft Store e rode o setup de novo";
-        report.step("winget", store, ensure_winget);
-        for (check, id, name) in
-            [("git", "Git.Git", "Git"), ("python", "Python.Python.3.13", "Python 3.13"), ("cloudflared", "Cloudflare.cloudflared", "cloudflared")]
-        {
-            if !find(checks, check).ok && (check == "git" || ask(&format!("Instalar {name}?"), true, opts)) {
-                report.step(name, &format!("instale à mão: `winget install --id {id} -e`"), || winget_install(id));
-            }
-        }
-
-        if !find(checks, "containers").ok
-            && ask("Preparar containers (WSL2 + Ubuntu + Docker Engine)? Exige Windows Server 2022+.", true, opts)
-        {
-            if !wsl_has_distro("Ubuntu") {
-                if report.step("WSL2 com Ubuntu", "ligue a virtualização na BIOS ou na VM e rode `wsl --install -d Ubuntu`", || {
-                    run("wsl", &["--install", "-d", "Ubuntu", "--no-launch"])
-                }) {
-                    println!("\n  ⚠ Reinicie o Windows e rode `rustberth setup` de novo para terminar o Docker.");
-                }
-            } else {
-                report.step("Docker Engine no WSL", "abra o Ubuntu e rode `sudo apt install docker.io docker-compose-v2`", || {
-                    run(
-                        "wsl",
-                        &[
-                            "-d", "Ubuntu", "-u", "root", "--", "sh", "-c",
-                            "apt-get update && apt-get install -y docker.io docker-compose-v2 && (systemctl enable --now docker || service docker start)",
-                        ],
-                    )
-                });
-            }
-        }
-
-        report.step("Configuração", "confira a permissão da pasta %ProgramData%\\RustBerth", || {
-            ensure_config(&opts.config_path, &config::system_data_dir())
-        });
-        install_toolchains(opts, checks, report);
-
-        if probe("powershell.exe", &["-NoProfile", "-Command", "(Get-Service cloudflared -ErrorAction Stop).Name"]).is_none() {
-            let token = opts.tunnel_token.clone().or_else(|| {
-                ask_text("Token do túnel da Cloudflare (Zero Trust › Networks › Tunnels), Enter para pular:", opts)
-            });
-            if let Some(t) = token {
-                tunnel(&t, report);
-            }
-        }
-
-        if ask("Registrar o RustBerth para iniciar com o Windows (serviço + agente desktop)?", true, opts) {
-            report.step("Serviço do Windows", "rode scripts\\windows\\install.ps1 como administrador e veja a mensagem", || {
-                let ps1 = std::env::temp_dir().join(format!("rustberth-install-{}.ps1", uuid::Uuid::new_v4()));
-                // BOM: o Windows PowerShell 5.1 só lê UTF-8 (acentos) com BOM
-                std::fs::write(&ps1, format!("\u{FEFF}{}", INSTALL_PS1.trim_start_matches('\u{feff}')))?;
-                let exe = std::env::current_exe()?;
-                let r = run(
-                    "powershell.exe",
-                    &[
-                        "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", &ps1.display().to_string(),
-                        "-User", &user,
-                        "-Exe", &exe.display().to_string(),
-                        "-Config", &opts.config_path.display().to_string(),
-                    ],
-                );
-                let _ = std::fs::remove_file(&ps1);
-                r
-            });
-        }
-        Ok(())
-    }
+    Ok(())
 }

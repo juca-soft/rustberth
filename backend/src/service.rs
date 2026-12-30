@@ -69,7 +69,7 @@ fn run_service() -> Result<()> {
     report(ServiceState::Running, 0)?;
     let cfg = CONFIG.get().cloned().context("sem configuração")?;
     let mut stop = rx;
-    let result = tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(crate::serve(cfg, async move {
+    let result = tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(crate::serve(cfg, crate::config::system_config_path(), async move {
         let _ = stop.wait_for(|s| *s).await;
     }));
     // código diferente de zero aciona o reinício automático
@@ -114,6 +114,41 @@ pub fn install(account: &str, password: &str, exe: &Path, config: &Path) -> Resu
         std::thread::sleep(Duration::from_secs(1));
     }
     bail!("o serviço foi criado, mas não ficou ativo em 30 s")
+}
+
+/// `None`: o serviço não existe.
+pub fn running() -> Option<bool> {
+    let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT).ok()?;
+    let status = manager.open_service(NAME, ServiceAccess::QUERY_STATUS).ok()?.query_status().ok()?;
+    Some(status.current_state == ServiceState::Running)
+}
+
+fn wait_for(service: &windows_service::service::Service, state: ServiceState, what: &str) -> Result<()> {
+    for _ in 0..60 {
+        if service.query_status()?.current_state == state {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    bail!("o serviço não {what} em 30 segundos")
+}
+
+pub fn start() -> Result<()> {
+    let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?;
+    let service = manager.open_service(NAME, ServiceAccess::START | ServiceAccess::QUERY_STATUS)?;
+    if service.query_status()?.current_state != ServiceState::Running {
+        service.start::<&OsStr>(&[]).context("iniciando o serviço")?;
+    }
+    wait_for(&service, ServiceState::Running, "iniciou")
+}
+
+pub fn stop() -> Result<()> {
+    let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?;
+    let service = manager.open_service(NAME, ServiceAccess::STOP | ServiceAccess::QUERY_STATUS)?;
+    if service.query_status()?.current_state != ServiceState::Stopped {
+        service.stop().context("parando o serviço")?;
+    }
+    wait_for(&service, ServiceState::Stopped, "parou")
 }
 
 pub fn uninstall() -> Result<()> {

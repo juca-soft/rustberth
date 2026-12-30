@@ -38,6 +38,21 @@ pub struct Metrics {
 #[derive(Default)]
 pub struct Sampler(Mutex<Metrics>);
 
+/// Uma leitura avulsa, para quando o serviço está parado.
+pub async fn once(dir: PathBuf) -> serde_json::Value {
+    let read = tokio::task::spawn_blocking(move || {
+        let mut sys = System::new().ok()?;
+        sys.refresh_cpu_usage();
+        std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
+        let s = Sampler::default();
+        s.sample(&mut sys, &dir);
+        let mut v = serde_json::to_value(s.snapshot()).ok()?;
+        v["history"] = serde_json::Value::Null;
+        Some(v)
+    });
+    read.await.ok().flatten().unwrap_or_default()
+}
+
 impl Sampler {
     pub fn snapshot(&self) -> Metrics {
         self.0.lock().unwrap().clone()

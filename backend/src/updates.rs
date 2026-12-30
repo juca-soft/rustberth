@@ -126,7 +126,7 @@ pub struct Status {
     /// O painel consegue instalar? Se não, `manual` diz o que fazer.
     pub can_install: bool,
     pub manual: Option<String>,
-    /// Se a versão nova não responder, a anterior volta sozinha? No Windows, ainda não.
+    /// Se a versão nova não responder, a anterior volta sozinha?
     pub can_roll_back: bool,
     /// Última operação do ajudante (em andamento, concluída ou com erro).
     pub last: Option<helper::State>,
@@ -172,7 +172,7 @@ impl Updater {
             error: k.error,
             can_install: manual.is_none(),
             manual,
-            can_roll_back: cfg!(unix),
+            can_roll_back: true,
             last: helper::state(),
         }
     }

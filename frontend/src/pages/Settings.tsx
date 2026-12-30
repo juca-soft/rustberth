@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { CheckList, ToolList } from "../components/Checks";
 import { CloudflareForm } from "../components/CloudflareForm";
 import { Uninstall } from "../components/Uninstall";
-import { Button, Card, Code, ConfirmButton, cx, ErrorNote, Field, Input, Note, PageTitle, PasswordInput, Section, Skeleton, Tabs } from "../components/ui";
+import { Button, Card, Code, ConfirmButton, cx, ErrorNote, Field, Input, Note, PageTitle, PasswordInput, Section, Select, Skeleton, SwitchRow, Tabs } from "../components/ui";
 import { api, type ServerSettings } from "../lib/api";
 import { useAction, useApi, useTheme } from "../lib/hooks";
 import { useServer } from "../lib/server";
@@ -61,54 +61,90 @@ export function GeneralSettings() {
   const set = (p: Partial<ServerSettings>) => setF({ ...f, ...p });
 
   return (
-    <form
-      onSubmit={async (e) => {
-        e.preventDefault();
-        const { server_name, public_url, preview_domain, log_retention_days } = f;
-        if (await run("save", async () => load.setData(await api.saveSettings({ server_name, public_url, preview_domain, log_retention_days })))) {
-          toast.success("Configurações salvas");
-          reloadAuth();
-        }
-      }}
-    >
-      <Section
-        title="Servidor"
-        action={
-          <Button type="submit" size="sm" variant="primary" disabled={!!busy}>
-            {busy ? "Salvando" : "Salvar"}
-          </Button>
-        }
+    <div className="space-y-6">
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const { server_name, public_url, preview_domain, log_retention_days } = f;
+          if (await run("save", async () => load.setData(await api.saveSettings({ server_name, public_url, preview_domain, log_retention_days })))) {
+            toast.success("Configurações salvas");
+            reloadAuth();
+          }
+        }}
       >
-        <div className="space-y-5">
-          {error && <ErrorNote>{error}</ErrorNote>}
-          <Field label="Nome">
-            <Input maxLength={40} value={f.server_name} onChange={(e) => set({ server_name: e.target.value })} />
-          </Field>
-          <Field label="Endereço público do painel" hint="Onde o GitHub entrega os avisos de push e para onde apontam os links nos pull requests. Vazio: só deploy manual.">
-            <Input mono placeholder="https://painel.cliente.com.br" value={f.public_url ?? ""} onChange={(e) => set({ public_url: e.target.value || null })} />
-          </Field>
-          <Field
-            label="Domínio dos previews"
-            hint={
-              <>
-                Cada branch ganha um endereço como <span className="font-mono">app-branch.{f.preview_domain || "cliente.com.br"}</span>. Vazio: previews só na porta local do servidor.
-              </>
-            }
-          >
-            <Input mono placeholder="cliente.com.br" value={f.preview_domain ?? ""} onChange={(e) => set({ preview_domain: e.target.value || null })} />
-          </Field>
-          <Field label="Guardar logs por (dias)">
-            <Input mono type="number" min={1} max={3650} className="max-w-32" value={f.log_retention_days || ""} onChange={(e) => set({ log_retention_days: Number(e.target.value) })} />
-          </Field>
-          {info.data && !info.data.cloudflare && (
-            <div className="space-y-2 text-[13px] text-fg2">
-              <p>Sem Cloudflare Tunnel configurado, encaminhe o endereço do painel para:</p>
-              <Code>{`http://${info.data.listen}`}</Code>
+        <Section
+          title="Servidor"
+          action={
+            <Button type="submit" size="sm" variant="primary" disabled={!!busy}>
+              {busy ? "Salvando" : "Salvar"}
+            </Button>
+          }
+        >
+          <div className="space-y-5">
+            {error && <ErrorNote>{error}</ErrorNote>}
+            <Field label="Nome">
+              <Input maxLength={40} value={f.server_name} onChange={(e) => set({ server_name: e.target.value })} />
+            </Field>
+            <Field label="Endereço público do painel" hint="Onde o GitHub entrega os avisos de push e para onde apontam os links nos pull requests. Vazio: só deploy manual.">
+              <Input mono placeholder="https://painel.cliente.com.br" value={f.public_url ?? ""} onChange={(e) => set({ public_url: e.target.value || null })} />
+            </Field>
+            <Field
+              label="Domínio dos previews"
+              hint={
+                <>
+                  Cada branch ganha um endereço como <span className="font-mono">app-branch.{f.preview_domain || "cliente.com.br"}</span>. Vazio: previews só na porta local do servidor.
+                </>
+              }
+            >
+              <Input mono placeholder="cliente.com.br" value={f.preview_domain ?? ""} onChange={(e) => set({ preview_domain: e.target.value || null })} />
+            </Field>
+            <Field label="Guardar logs por (dias)">
+              <Input mono type="number" min={1} max={3650} className="max-w-32" value={f.log_retention_days || ""} onChange={(e) => set({ log_retention_days: Number(e.target.value) })} />
+            </Field>
+            {info.data && !info.data.cloudflare && (
+              <div className="space-y-2 text-[13px] text-fg2">
+                <p>Sem Cloudflare Tunnel configurado, encaminhe o endereço do painel para:</p>
+                <Code>{`http://${info.data.listen}`}</Code>
+              </div>
+            )}
+          </div>
+        </Section>
+      </form>
+      <BackupSettings />
+    </div>
+  );
+}
+
+function BackupSettings() {
+  const load = useApi(api.settings, []);
+  const { error, run } = useAction();
+  const save = (p: Partial<ServerSettings>) => run("save", async () => load.setData(await api.saveSettings(p)));
+  const s = load.data;
+  return (
+    <Section title="Backup">
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {!s ? (
+        <Skeleton className="h-16" />
+      ) : (
+        <div className="divide-y divide-line">
+          <SwitchRow title="Fazer um backup por dia" checked={s.auto_backup} onChange={(v) => save({ auto_backup: v })}>
+            Banco, chave dos segredos e rustberth.toml, na pasta de dados deste servidor. Para restaurar, use <code className="font-mono">rustberth backup restore</code> ou o aplicativo
+          </SwitchRow>
+          {s.auto_backup && (
+            <div className="flex items-center justify-between gap-6 pt-3.5">
+              <p className="text-sm">Guardar os últimos</p>
+              <Select label="Backups guardados" className="w-28" value={String(s.backup_keep)} onChange={(v) => save({ backup_keep: Number(v) })}>
+                {[...new Set([3, 7, 14, 30, 90, s.backup_keep])].sort((a, b) => a - b).map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </Select>
             </div>
           )}
         </div>
-      </Section>
-    </form>
+      )}
+    </Section>
   );
 }
 

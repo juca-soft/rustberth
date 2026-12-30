@@ -205,7 +205,7 @@ impl Toolchains {
                 let url = format!("https://static.rust-lang.org/rustup/dist/{triple}/{exe}");
                 let sum = self.text(&format!("{url}.sha256")).await?;
                 let init = tmp.join(exe);
-                self.download(&url, sum.split_whitespace().next().unwrap_or(""), &init).await?;
+                download(&self.http, &url, sum.split_whitespace().next().unwrap_or(""), &init).await?;
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::PermissionsExt;
@@ -229,31 +229,10 @@ impl Toolchains {
         Ok(r.error_for_status()?.text().await?)
     }
 
-    async fn download(&self, url: &str, sha256: &str, dest: &Path) -> Result<()> {
-        use futures::StreamExt;
-        use sha2::{Digest, Sha256};
-        use tokio::io::AsyncWriteExt;
-        let r = self.http.get(url).send().await?.error_for_status()?;
-        let mut hash = Sha256::new();
-        let mut f = tokio::fs::File::create(dest).await?;
-        let mut stream = r.bytes_stream();
-        while let Some(chunk) = tokio::time::timeout(Duration::from_secs(60), stream.next()).await.context("download parado")? {
-            let chunk = chunk?;
-            hash.update(&chunk);
-            f.write_all(&chunk).await?;
-        }
-        f.flush().await?;
-        let got = hex::encode(hash.finalize());
-        if !got.eq_ignore_ascii_case(sha256) {
-            bail!("a soma de verificação de {url} não confere. Nada foi instalado");
-        }
-        Ok(())
-    }
-
     /// Baixa, extrai e move a única pasta do pacote para `dest`.
     async fn unpack(&self, url: &str, sha256: &str, tmp: &Path, dest: &Path) -> Result<()> {
         let file = tmp.join("pacote");
-        self.download(url, sha256, &file).await?;
+        download(&self.http, url, sha256, &file).await?;
         let out = tmp.join("x");
         tokio::fs::create_dir_all(&out).await?;
         // o tar do Windows também abre .zip
@@ -308,6 +287,40 @@ impl Toolchains {
     }
 }
 
+/// Baixa para `dest`. Se a soma não conferir, o arquivo é apagado e dá erro.
+pub async fn download(http: &reqwest::Client, url: &str, sha256: &str, dest: &Path) -> Result<()> {
+    use futures::StreamExt;
+    use sha2::{Digest, Sha256};
+    use tokio::io::AsyncWriteExt;
+    let r = http.get(url).send().await?.error_for_status()?;
+    let mut hash = Sha256::new();
+    let mut f = tokio::fs::File::create(dest).await?;
+    let mut stream = r.bytes_stream();
+    while let Some(chunk) = tokio::time::timeout(Duration::from_secs(60), stream.next()).await.context("download parado")? {
+        let chunk = chunk?;
+        hash.update(&chunk);
+        f.write_all(&chunk).await?;
+    }
+    f.flush().await?;
+    let got = hex::encode(hash.finalize());
+    if !got.eq_ignore_ascii_case(sha256) {
+        drop(f);
+        let _ = tokio::fs::remove_file(dest).await;
+        bail!("a soma de verificação de {url} não confere. Nada foi instalado");
+    }
+    Ok(())
+}
+
+/// De onde sai cada ferramenta, para o log do setup.
+pub fn origin(id: &str) -> &'static str {
+    match id {
+        "node" => "https://nodejs.org/dist",
+        "pnpm" => "https://registry.npmjs.org",
+        "go" => "https://dl.google.com/go",
+        _ => "https://static.rust-lang.org",
+    }
+}
+
 pub fn valid_version(v: &str) -> bool {
     let parts: Vec<&str> = v.split('.').collect();
     (2..=3).contains(&parts.len()) && parts.iter().all(|p| !p.is_empty() && p.len() <= 5 && p.chars().all(|c| c.is_ascii_digit()))
@@ -335,7 +348,7 @@ async fn exec(mut c: Command) -> Result<()> {
     Ok(())
 }
 
-async fn version_in_use(id: &str) -> Option<String> {
+pub async fn version_in_use(id: &str) -> Option<String> {
     let (program, arg) = match id {
         "node" => ("node", "--version"),
         "pnpm" => (if cfg!(windows) { "pnpm.cmd" } else { "pnpm" }, "--version"),
