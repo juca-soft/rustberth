@@ -4,7 +4,9 @@ Registro contínuo de entregas, decisões técnicas e ajustes. As seções com n
 
 ---
 
-## [0.3.0] - 2026-12-30
+## [0.3.1] - 2026-12-30
+
+Primeira versão publicada. A 0.3.0 não chegou a sair, porque o instalador do Windows não montava.
 
 ### Novidades
 - **Assistente do primeiro acesso:** depois de instalar, o navegador guia a criação do administrador, o nome do servidor, as ferramentas, o GitHub, a Cloudflare e as atualizações. `rustberth link` mostra o link com o código.

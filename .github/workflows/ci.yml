@@ -39,3 +39,31 @@ jobs:
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked
+
+  # o instalador do Windows só dá para montar no Windows
+  msi:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal; rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked -p rustberth
+      - run: dotnet tool install --global wix --version 5.0.2
+      - run: >
+          wix build packaging/wix/main.wxs -arch x64
+          -d "Version=0.0.1"
+          -d "BinDir=${{ github.workspace }}\target\debug"
+          -d "RepoDir=${{ github.workspace }}"
+          -o rustberth.msi
+      - name: Instalar, conferir e remover o .msi
+        run: |
+          function msi($op) {
+            $p = Start-Process msiexec -ArgumentList $op, "rustberth.msi", "/qn", "/norestart", "/l*v", "msi.log" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { Get-Content msi.log -Tail 80; throw "msiexec $op saiu com $($p.ExitCode)" }
+          }
+          $exe = "$env:ProgramFiles\RustBerth\rustberth.exe"
+          msi "/i"
+          & $exe --version
+          if ($LASTEXITCODE -ne 0) { throw "o executável instalado não roda" }
+          msi "/x"
+          if (Test-Path $exe) { throw "a remoção deixou o executável" }
