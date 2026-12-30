@@ -55,12 +55,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rb-ports-{}", uuid::Uuid::new_v4()));
         let db = crate::db::connect(&dir.join("t.db")).await.unwrap();
         let pool = PortPool::default();
-        let a = pool.reserve(&db, (39110, 39113)).await.unwrap();
-        let b = pool.reserve(&db, (39110, 39113)).await.unwrap();
+        let a = pool.reserve(&db, (28110, 28113)).await.unwrap();
+        let b = pool.reserve(&db, (28110, 28113)).await.unwrap();
         assert_ne!(a.port, b.port);
         let first = a.port;
         drop(a);
-        assert_eq!(pool.reserve(&db, (39110, 39113)).await.unwrap().port, first);
+        assert_eq!(pool.reserve(&db, (28110, 28113)).await.unwrap().port, first);
         let _ = std::fs::remove_dir_all(dir);
     }
 }
